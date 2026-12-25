@@ -1,0 +1,80 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus-toolx"
+version = "1.0.0"
+description = "Universal AI Intelligence & Capability Infrastructure (MCP Gateway, Orchestration, Memory, Multi-Agent, Tool Factory & Secure Execution)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==2.4.1",
+    "fastapi==0.168.5",
+    "uvicorn[standard]==0.58.0",
+    "pydantic==2.14.4",
+    "email-validator==2.4.0",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy==2.1.10",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.11",
+    "aiosqlite==0.22.1",
+    "httpx==0.29.0",
+    "argon2-cffi==25.1.0",
+    "PyJWT==2.15.1",
+    "cryptography==46.0.7",
+    "jsonschema==4.26.0",
+    "psutil==7.2.2",
+    "python-dotenv==1.2.4",
+    "python-multipart==0.0.37",
+    "PyYAML==6.0.5",
+    "opentelemetry-api==1.46.2",
+    "redis==6.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.8",
+]
+
+[project.scripts]
+nexus-toolx = "main:cli"
+
+[tool.setuptools.packages.find]
+include = [
+    "core*",
+    "agents*",
+    "models*",
+    "memory*",
+    "engines*",
+    "registry*",
+    "execution*",
+    "workers*",
+    "storage*",
+    "api*",
+    "integrations*",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "unit: Unit tests for individual engines and modules",
+    "integration: Cross-module integration tests",
+    "security: Authorization, tenant isolation, and sandbox tests",
+    "mcp: MCP protocol tests",
+    "load: Performance and 10,000+ registry scale tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+exclude = ["dashboard", ".venv", "data", "storage/migrations/alembic/versions", ".github"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101", "B008", "E501"]

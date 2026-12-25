@@ -1,0 +1,178 @@
+"""Engine #19 — Universal Tool Discovery Engine.
+
+Real SQL-backed search, category filtering, scope isolation, ranking, and
+capability recommendation over personal, project, and global registries.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from core.types import TOOL_CATEGORIES, Principal
+from storage.models import ToolRegistryRecord
+
+
+def _tokenize(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 2]
+
+
+class UniversalToolDiscoveryEngine:
+    """Discovers and ranks tools strictly honoring tenant/scope isolation."""
+
+    def search(
+        self,
+        db: Session,
+        *,
+        principal: Principal,
+        query: str = "",
+        category: str | None = None,
+        scope: str | None = None,
+        trust_status: str | None = None,
+        include_benchmark: bool = False,
+        include_revoked: bool = False,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 200)
+
+        # Tenant isolation: own tenant records OR approved global records.
+        visibility = or_(
+            ToolRegistryRecord.tenant_id == principal.tenant_id,
+            and_(
+                ToolRegistryRecord.registry_scope == "global",
+                ToolRegistryRecord.trust_status == "APPROVED",
+            ),
+        )
+        filters = [visibility]
+        if category:
+            filters.append(ToolRegistryRecord.category == category)
+        if scope:
+            filters.append(ToolRegistryRecord.registry_scope == scope)
+        if trust_status:
+            filters.append(ToolRegistryRecord.trust_status == trust_status)
+        if not include_benchmark:
+            filters.append(ToolRegistryRecord.is_benchmark.is_(False))
+        if not include_revoked:
+            filters.append(ToolRegistryRecord.is_revoked.is_(False))
+
+        if query.strip():
+            tokens = _tokenize(query)[:6]
+            for tok in tokens:
+                like = f"%{tok}%"
+                filters.append(
+                    or_(
+                        func.lower(ToolRegistryRecord.name).like(like),
+                        func.lower(ToolRegistryRecord.namespace).like(like),
+                        func.lower(ToolRegistryRecord.description).like(like),
+                        func.lower(ToolRegistryRecord.category).like(like),
+                    )
+                )
+
+        total = db.scalar(select(func.count(ToolRegistryRecord.id)).where(*filters)) or 0
+        stmt = (
+            select(ToolRegistryRecord)
+            .where(*filters)
+            .order_by(
+                ToolRegistryRecord.is_benchmark.asc(),
+                ToolRegistryRecord.usage_count.desc(),
+                ToolRegistryRecord.updated_at.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        items = list(db.scalars(stmt))
+
+        return {
+            "total": int(total),
+            "page": page,
+            "page_size": page_size,
+            "items": [self.serialize(t) for t in items],
+        }
+
+    def recommend(self, db: Session, *, principal: Principal, intent: str, limit: int = 5) -> list[dict[str, Any]]:
+        """Score non-benchmark visible tools against a task intent description."""
+        tokens = set(_tokenize(intent))
+        visibility = or_(
+            ToolRegistryRecord.tenant_id == principal.tenant_id,
+            and_(
+                ToolRegistryRecord.registry_scope == "global",
+                ToolRegistryRecord.trust_status == "APPROVED",
+            ),
+        )
+        candidates = list(
+            db.scalars(
+                select(ToolRegistryRecord)
+                .where(
+                    visibility,
+                    ToolRegistryRecord.is_benchmark.is_(False),
+                    ToolRegistryRecord.is_revoked.is_(False),
+                )
+                .limit(500)
+            )
+        )
+        scored: list[tuple[float, ToolRegistryRecord]] = []
+        for tool in candidates:
+            haystack = set(_tokenize(f"{tool.namespace} {tool.name} {tool.description} {tool.category} {' '.join(tool.tags or [])}"))
+            overlap = len(tokens & haystack)
+            if overlap == 0 and tokens:
+                continue
+            trust_bonus = {"APPROVED": 2.0, "VERIFIED": 1.5, "TESTED": 1.0, "ANALYZED": 0.5}.get(tool.trust_status, 0.0)
+            score = round(overlap * 3.0 + trust_bonus + min(tool.usage_count * 0.05, 1.0), 3)
+            scored.append((score, tool))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [{**self.serialize(t), "relevance_score": s} for s, t in scored[:limit]]
+
+    def category_summary(self, db: Session, *, principal: Principal, include_benchmark: bool = False) -> list[dict[str, Any]]:
+        visibility = or_(
+            ToolRegistryRecord.tenant_id == principal.tenant_id,
+            and_(
+                ToolRegistryRecord.registry_scope == "global",
+                ToolRegistryRecord.trust_status == "APPROVED",
+            ),
+        )
+        filters = [visibility]
+        if not include_benchmark:
+            filters.append(ToolRegistryRecord.is_benchmark.is_(False))
+        rows = db.execute(
+            select(ToolRegistryRecord.category, func.count(ToolRegistryRecord.id))
+            .where(*filters)
+            .group_by(ToolRegistryRecord.category)
+        ).all()
+        counts = {cat: int(cnt) for cat, cnt in rows}
+        return [{"category": cat, "count": counts.get(cat, 0)} for cat in TOOL_CATEGORIES]
+
+    @staticmethod
+    def serialize(tool: ToolRegistryRecord) -> dict[str, Any]:
+        return {
+            "id": tool.id,
+            "tenant_id": tool.tenant_id,
+            "project_id": tool.project_id,
+            "registry_scope": tool.registry_scope,
+            "namespace": tool.namespace,
+            "name": tool.name,
+            "full_name": f"{tool.namespace}.{tool.name}",
+            "description": tool.description,
+            "category": tool.category,
+            "source": tool.source,
+            "creator": tool.creator,
+            "version": tool.version,
+            "trust_status": tool.trust_status,
+            "security_status": tool.security_status,
+            "test_status": tool.test_status,
+            "is_revoked": tool.is_revoked,
+            "is_benchmark": tool.is_benchmark,
+            "input_schema": tool.input_schema,
+            "output_schema": tool.output_schema,
+            "compatibility": tool.compatibility,
+            "tags": tool.tags or [],
+            "usage_count": tool.usage_count,
+            "error_count": tool.error_count,
+            "avg_latency_ms": tool.avg_latency_ms,
+            "created_at": tool.created_at.isoformat() if tool.created_at else None,
+            "updated_at": tool.updated_at.isoformat() if tool.updated_at else None,
+        }

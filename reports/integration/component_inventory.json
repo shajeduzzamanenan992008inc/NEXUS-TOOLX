@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "generated": "2026-12-26",
+    "phase": "21.0-forensic-baseline",
+    "repo": "NEXUS-TOOLX",
+    "git": {"branch": "main", "head": "f8b0746", "tracked_files": 1, "note": "only README.md tracked in initial commit; entire ecosystem is untracked working-tree content, preserved as-is"},
+    "ecosystems": {
+      "A_mainline": "api core/{config,types,errors,orchestrator,reasoning,planning,context} agents models/router models/providers/adapters.py registry engines execution memory/storage engines execution monitoring/permissions/sandbox storage integrations/mcp_server.py workers main.py",
+      "B_omega_nexus_prime_legacy": "core/gemini.py core/llm_client.py core/local_llm.py core/mcp_manager.py core/cloud.py core/intelligence/{router,providers,registry,learning_engine,ops_engines,capabilities,context,devices,evaluation,experiments,knowledge_index,quantitative,reasoning,schema_audit,scientific_models,tools,transport} models/providers/{base,registry,audio,llm_openai,stt_whisper,tts_*,engine_pipeline,schema} actions/* memory/config_manager.py models/download_lfm.py",
+      "C_rea_vendored": "src/ (TypeScript, ~10000 lines), bridge/, third_party/, models/{android,cutter,ghidra,ida,mitmproxy,native,nativeaot,process,pwndbg,pwntools}, nix/, patches/, .claude-plugin/ .codex-plugin/ .cursor-plugin/ .agents/, REA test suites"
+    }
+  },
+  "mcp": [
+    {"id":"MCP-SRV-01","name":"NEXUS official MCP v2 server","location":"integrations/mcp_server.py","type":"server","sdk":"mcp==2.4.1","transports":["stdio","streamable-http"],"tools_exposed":9,"resources":2,"auth":"NEXUS_API_KEY or bootstrap admin (read-only MEMBER scope)","status":"OPERATIONAL","verified":"builds + introspected at runtime"},
+    {"id":"MCP-CLI-01","name":"MCP Federation Engine","location":"engines/federation/engine.py","type":"client","transports":["streamable-http"],"status":"CONNECTED","note":"SSRF blocks, Fernet credential isolation, imports discovered tools as UNTRUSTED project-scope registry records; live-server e2e pending"},
+    {"id":"MCP-CLI-02","name":"Legacy MCP Manager (OMEGA NEXUS)","location":"core/mcp_manager.py","type":"client","transports":["stdio-jsonrpc-handrolled"],"status":"ORPHANED","ecosystem":"B","note":"config: user app dir config/mcp_servers.json; NOT imported by mainline"},
+    {"id":"MCP-CLI-03","name":"Playwright MCP client","location":"actions/playwright_mcp_client.py","type":"client","status":"ORPHANED","ecosystem":"B"},
+    {"id":"MCP-CLI-04","name":"REA MCP client","location":"actions/rea_mcp_client.py","type":"client","status":"ORPHANED","ecosystem":"B"},
+    {"id":"MCP-CFG-01","name":"Codex MCP manifest","location":".codex-plugin/mcp.json","type":"config","status":"CONFIGURED_ONLY","ecosystem":"C","note":"references ./scripts/plugin-mcp-launcher.mjs (REA launcher; script not present in repo root)"},
+    {"id":"MCP-DB-01","name":"mcp_connections table","location":"storage/models.py:352","type":"persistence","status":"OPERATIONAL","note":"tenant-unique, encrypted credential_ref, health tracking, revocation"}
+  ],
+  "ai_providers": [
+    {"id":"PRV-RT-01","name":"Model Intelligence Router","location":"models/router/engine.py","status":"OPERATIONAL","note":"scoring + rate limit + failover over DB ModelProvider/ModelProfile; deterministic fallback explicitly flagged"},
+    {"id":"PRV-AD-01","name":"Provider adapters","location":"models/providers/adapters.py","status":"OPERATIONAL","providers_supported":["openai","openai_compatible","anthropic","gemini","ollama","local_deterministic"],"note":"local_deterministic honestly labeled non-LLM"},
+    {"id":"PRV-SEED-01","name":"Seed provider profiles","location":"models/capability_profiles/defaults.py","status":"CONFIGURED_ONLY","note":"no API keys in this environment -> external calls BLOCKED (Test C rule)"},
+    {"id":"PRV-LEG-01","name":"Legacy Gemini Live dialect providers","location":"models/providers/{base,registry,audio,engine_pipeline,llm_openai,stt_whisper,tts_piper,tts_system,tts_elevenlabs,schema}.py","status":"ORPHANED","ecosystem":"B"},
+    {"id":"PRV-LEG-02","name":"OMEGA NEXUS provider discovery/router","location":"core/intelligence/{providers,router}.py + core/gemini.py + core/llm_client.py + core/local_llm.py","status":"ORPHANED","ecosystem":"B"},
+    {"id":"PRV-LEG-03","name":"Local LFM downloader","location":"models/download_lfm.py","status":"ORPHANED","ecosystem":"B"}
+  ],
+  "agents": [
+    {"id":"AGT-ORCH-01","name":"MultiAgentOrchestrator + Consensus/Critic + Collaboration","location":"agents/collaboration/engine.py","status":"OPERATIONAL","note":"budgets enforced; specialists deterministic (no router call) -> repair candidate"},
+    {"id":"AGT-ROST-01","name":"13 specialist profiles","location":"agents/specialists/roster.py","status":"OPERATIONAL"},
+    {"id":"AGT-GW-01","name":"UniversalAgentGateway","location":"agents/gateway/engine.py","status":"OPERATIONAL"},
+    {"id":"AGT-EVAL-01","name":"CapabilityAssessmentEngine","location":"agents/evaluation/engine.py","status":"OPERATIONAL"},
+    {"id":"AGT-IMP-01","name":"AgentToolImportEngine","location":"engines/agent_import/engine.py","status":"OPERATIONAL"},
+    {"id":"AGT-LEG-01","name":"Legacy agent modules","location":"actions/{coding_agent,dev_agent,shopping_agent,call_assistant}.py core/subagent_orchestrator.py","status":"ORPHANED","ecosystem":"B"}
+  ],
+  "engines_catalog": {"location":"core/intelligence/catalog.py","count":30,"verified":30,"note":"all 30 entries importable; module_path fields match on-disk layout"},
+  "tool_systems": [
+    {"id":"REG-01","name":"Three-level ToolRegistryService","location":"registry/service.py","status":"OPERATIONAL"},
+    {"id":"REG-02","name":"Native tool seeding","location":"registry/metadata/native_tools.py","status":"OPERATIONAL"},
+    {"id":"EXE-01","name":"SecureExecutionEngine + sandbox runner","location":"execution/runtime/executor.py execution/sandbox/runner.py","status":"OPERATIONAL","note":"subprocess boundary control (CPU/mem/fs/network policy + AST pre-audit); NOT a kernel sandbox"},
+    {"id":"EXE-PER-01","name":"RBAC/auth/audit/credentials","location":"execution/permissions/*","status":"OPERATIONAL"},
+    {"id":"MON-01","name":"Runtime monitor + emergency stop","location":"execution/monitoring/monitor.py","status":"OPERATIONAL"}
+  ],
+  "memory_knowledge": [
+    {"id":"MEM-01","name":"PersistentMemoryEngine (8 categories)","location":"memory/engine.py","status":"OPERATIONAL"},
+    {"id":"MEM-02","name":"KnowledgeGraphEngine","location":"memory/knowledge_graph/engine.py","status":"OPERATIONAL"},
+    {"id":"MEM-LEG-01","name":"Legacy memory (config_manager/memory_cortex)","location":"memory/config_manager.py core/memory_cortex.py","status":"ORPHANED","ecosystem":"B"}
+  ],
+  "data": [
+    {"id":"DB-01","name":"SQLAlchemy models","location":"storage/models.py","status":"OPERATIONAL","note":"SQLite verified; PostgreSQL capability NOT runtime-verified"},
+    {"id":"DB-02","name":"Alembic migration","location":"storage/migrations/alembic/versions/0001_initial_schema.py","status":"OPERATIONAL"},
+    {"id":"CACHE-01","name":"Cache (in-memory; Redis optional)","location":"storage/cache.py","status":"OPERATIONAL"}
+  ],
+  "api_dashboard": [
+    {"id":"API-01","name":"FastAPI gateway","location":"api/app.py","routes_api_v1":67,"status":"OPERATIONAL"},
+    {"id":"DASH-01","name":"React/TS dashboard","location":"dashboard/src","api_paths_distinct":35,"status":"CONNECTED","note":"every dashboard path matches a server route; dist served by FastAPI"}
+  ],
+  "cli": {"location":"main.py","commands":["api","mcp","worker","init-db","benchmark"],"missing_per_mission_19":["integration-audit","integration-health","integration-test"]},
+  "tests": {
+    "nexus_mainline": {"files":["tests/test_api_and_security.py","tests/test_engines_unit.py","tests/test_mcp_and_sandbox.py","tests/test_scale_and_recovery.py"],"result":"17 passed, 0 failed"},
+    "foreign_rea_python": {"files":["tests/fixtures/cutter_bridge_protocol_test.py","tests/support/analysis-efficiency/*"],"result":"35 failures (foreign suite; requires REA runtime)","classification":"BLOCKED"},
+    "foreign_rea_ts": {"dirs":["tests/acceptance","tests/boundary","tests/conformance","tests/composition","tests/evaluation"],"result":"not collected by pytest (Node runner)","classification":"BLOCKED (out of scope until user decides)"}
+  },
+  "connection_classification_counts": {
+    "OPERATIONAL": 24,
+    "CONNECTED": 2,
+    "CONFIGURED_ONLY": 3,
+    "ORPHANED": 12,
+    "BLOCKED": 2
+  }
+}

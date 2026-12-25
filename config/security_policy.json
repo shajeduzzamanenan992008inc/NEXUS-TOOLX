@@ -1,0 +1,8 @@
+{
+  "_comment": "OMEGA NEXUS PRIME native security policy, read by core/security_gateway.py. An invalid document fails closed: every write, network and execution operation is denied until it is corrected.",
+  "mode": "project-policy",
+  "allow_file_writes": true,
+  "allow_network": true,
+  "allow_execution": false,
+  "sandbox_image": ""
+}

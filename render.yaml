@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: nexus-toolx-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nexus-toolx-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: nexus-toolx-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SANDBOX_ALLOW_NETWORK
+        value: "false"
+
+  - type: worker
+    name: nexus-toolx-worker
+    runtime: docker
+    dockerCommand: python main.py worker
+    plan: starter
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nexus-toolx-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: nexus-toolx-redis
+          property: connectionString
+      - key: JWT_SECRET
+        sync: false
+
+  - type: redis
+    name: nexus-toolx-redis
+    plan: starter
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+databases:
+  - name: nexus-toolx-db
+    plan: basic-256mb
+    databaseName: nexus_toolx
+    user: nexus
