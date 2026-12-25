@@ -1,0 +1,206 @@
+"""Secure tool execution runtime with schema validation, trust checks, and audit logging."""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+import jsonschema
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from core.errors import (
+    NotFoundError,
+    SecurityViolationError,
+    ValidationFailureError,
+)
+from core.types import AutonomyLevel, Principal, TrustStatus, utc_now
+from execution.monitoring.monitor import runtime_monitor
+from execution.permissions.audit import record_audit, record_security_event
+from execution.permissions.rbac import enforce_autonomy, require_scope, require_tenant_match
+from execution.sandbox.runner import execute_python_in_sandbox
+from storage.models import ToolExecution, ToolRegistryRecord, ToolVersion, UsageMetric
+
+NativeHandler = Callable[[dict[str, Any], Principal, Session], dict[str, Any]]
+_NATIVE_HANDLERS: dict[str, NativeHandler] = {}
+
+
+def register_native_handler(tool_key: str, handler: NativeHandler) -> None:
+    """Register an in-process Python handler for a verified native tool."""
+    _NATIVE_HANDLERS[tool_key] = handler
+
+
+def get_native_handler(tool_key: str) -> NativeHandler | None:
+    return _NATIVE_HANDLERS.get(tool_key)
+
+
+class SecureExecutionEngine:
+    """Engine #25 — Enforces RBAC, trust lifecycle, schema validation, sandbox limits, and auditing."""
+
+    def execute_tool(
+        self,
+        db: Session,
+        *,
+        principal: Principal,
+        tool_id: str,
+        params: dict[str, Any],
+        has_approval: bool = False,
+        timeout_seconds: float | None = None,
+    ) -> ToolExecution:
+        require_scope(principal, "tools:execute")
+        if runtime_monitor.emergency_stopped:
+            raise SecurityViolationError("System emergency stop is active; execution blocked.")
+
+        tool = db.get(ToolRegistryRecord, tool_id)
+        if tool is None:
+            raise NotFoundError(f"Tool '{tool_id}' not found.")
+
+        # Global approved tools may be read/executed across tenants; personal/project require tenant match.
+        if tool.registry_scope != "global" or tool.trust_status != TrustStatus.APPROVED.value:
+            require_tenant_match(principal, tool.tenant_id)
+
+        if tool.is_revoked or tool.trust_status in {TrustStatus.REVOKED.value, TrustStatus.QUARANTINED.value}:
+            record_security_event(
+                db,
+                tenant_id=principal.tenant_id,
+                severity="high",
+                event_type="blocked_tool_execution",
+                actor_id=principal.actor_id,
+                target=f"{tool.namespace}.{tool.name}",
+                message=f"Blocked execution of {tool.trust_status} / revoked tool.",
+            )
+            raise SecurityViolationError(
+                f"Tool '{tool.name}' is {tool.trust_status} / revoked and cannot be executed."
+            )
+
+        if tool.source == "benchmark_metadata":
+            raise ValidationFailureError("Benchmark metadata records are non-executable.")
+
+        required_autonomy = AutonomyLevel.L2 if tool.source == "native" else AutonomyLevel.L3
+        if tool.trust_status == TrustStatus.UNTRUSTED.value and not has_approval:
+            record_security_event(
+                db,
+                tenant_id=principal.tenant_id,
+                severity="high",
+                event_type="untrusted_execution_blocked",
+                actor_id=principal.actor_id,
+                target=f"{tool.namespace}.{tool.name}",
+                message="Attempted execution of UNTRUSTED tool without approval.",
+            )
+            raise SecurityViolationError("UNTRUSTED tools cannot execute without analysis or approval.")
+
+        enforce_autonomy(
+            principal,
+            required_autonomy,
+            action_description=f"execute_tool:{tool.namespace}.{tool.name}",
+            has_approval=has_approval,
+        )
+
+        # Validate input against JSON Schema when defined.
+        if tool.input_schema and tool.input_schema.get("type"):
+            try:
+                jsonschema.validate(instance=params, schema=tool.input_schema)
+            except jsonschema.ValidationError as exc:
+                raise ValidationFailureError(
+                    f"Input schema validation failed: {exc.message}",
+                    details={"path": list(exc.path)},
+                ) from exc
+
+        exec_id = str(uuid.uuid4())
+        runtime_monitor.register_execution(exec_id, "tool", principal.actor_id)
+        started = time.perf_counter()
+        output_payload: dict[str, Any] | None = None
+        error_msg: str | None = None
+        status = "success"
+        sandbox_mode = "native"
+
+        try:
+            native_key = f"{tool.namespace}.{tool.name}"
+            handler = get_native_handler(native_key)
+            if handler is not None and tool.source == "native":
+                output_payload = handler(params, principal, db)
+                sandbox_mode = "native_trusted"
+            else:
+                ver = db.scalar(
+                    select(ToolVersion)
+                    .where(ToolVersion.tool_id == tool.id, ToolVersion.is_active.is_(True))
+                    .order_by(ToolVersion.created_at.desc())
+                    .limit(1)
+                )
+                if ver is None or not ver.source_code:
+                    raise ValidationFailureError(
+                        f"Tool '{native_key}' has no executable handler or stored sandbox source code."
+                    )
+                sbx = execute_python_in_sandbox(
+                    ver.source_code,
+                    params,
+                    timeout_seconds=timeout_seconds,
+                )
+                sandbox_mode = sbx.sandbox_mode
+                if sbx.ok:
+                    output_payload = sbx.output if isinstance(sbx.output, dict) else {"result": sbx.output}
+                else:
+                    status = "timeout" if sbx.timed_out else "failed"
+                    error_msg = sbx.error
+        except (SecurityViolationError, ValidationFailureError):
+            raise
+        except Exception as exc:
+            status = "failed"
+            error_msg = f"{type(exc).__name__}: {exc}"
+        finally:
+            runtime_monitor.finish_execution(exec_id)
+
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        if status == "success" and tool.output_schema and tool.output_schema.get("type") and output_payload is not None:
+            try:
+                jsonschema.validate(instance=output_payload, schema=tool.output_schema)
+            except jsonschema.ValidationError as exc:
+                status = "output_invalid"
+                error_msg = f"Output schema validation failed: {exc.message}"
+
+        execution = ToolExecution(
+            id=exec_id,
+            tenant_id=principal.tenant_id,
+            tool_id=tool.id,
+            actor_id=principal.actor_id,
+            session_id=principal.session_id,
+            input_payload=params,
+            output_payload=output_payload,
+            status=status,
+            error_message=error_msg,
+            sandbox_mode=sandbox_mode,
+            duration_ms=round(duration_ms, 2),
+            finished_at=utc_now(),
+        )
+        db.add(execution)
+
+        tool.usage_count += 1
+        if status != "success":
+            tool.error_count += 1
+        prev_total = tool.avg_latency_ms * max(tool.usage_count - 1, 0)
+        tool.avg_latency_ms = round((prev_total + duration_ms) / tool.usage_count, 2)
+
+        db.add(
+            UsageMetric(
+                tenant_id=principal.tenant_id,
+                metric_name="tool_execution",
+                metric_value=duration_ms,
+                unit="ms",
+                dimensions={"tool": f"{tool.namespace}.{tool.name}", "status": status},
+            )
+        )
+        record_audit(
+            db,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.actor_id,
+            actor_type=principal.actor_type,
+            action="tool.execute",
+            resource_type="tool",
+            resource_id=tool.id,
+            outcome=status,
+            details={"sandbox_mode": sandbox_mode, "duration_ms": round(duration_ms, 2)},
+        )
+        db.flush()
+        return execution

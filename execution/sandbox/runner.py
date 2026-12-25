@@ -1,0 +1,239 @@
+"""Isolated subprocess sandbox runner for untrusted/generated Python tools.
+
+Defense-in-depth controls applied:
+1. Mandatory AST static analysis allowlist before spawning.
+2. Minimal stripped environment (zero host secrets exposed).
+3. Ephemeral isolated working directory cleaned up after exit.
+4. Runtime memory limit monitoring and hard timeout termination via psutil.
+5. Output truncation cap to prevent memory exhaustion.
+6. Explicit reporting of isolation mode (`isolated_subprocess_ast_sandbox`).
+   For multi-tenant untrusted production workloads on Linux, run workers inside
+   hardened containers / gVisor / Firecracker microVMs in addition to this runner.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+from core.config import get_settings
+from core.errors import SandboxExecutionError, SecurityViolationError
+from execution.sandbox.static_analyzer import ALLOWED_IMPORTS, analyze_python_code
+
+_MAX_OUTPUT_BYTES = 256_000
+
+
+@dataclass
+class SandboxResult:
+    ok: bool
+    output: dict[str, Any] | Any
+    error: str | None
+    duration_ms: float
+    peak_memory_mb: float
+    sandbox_mode: str = "isolated_subprocess_ast_sandbox"
+    timed_out: bool = False
+    memory_exceeded: bool = False
+    static_report: dict[str, Any] | None = None
+
+
+def _kill_process_tree(pid: int) -> None:
+    try:
+        parent = psutil.Process(pid)
+        for child in parent.children(recursive=True):
+            child.kill()
+        parent.kill()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        pass
+
+
+def execute_python_in_sandbox(
+    source_code: str,
+    params: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+    memory_limit_mb: int | None = None,
+) -> SandboxResult:
+    """Validate and run Python tool source inside an isolated subprocess."""
+    settings = get_settings()
+    timeout = timeout_seconds if timeout_seconds is not None else settings.sandbox_timeout_seconds
+    mem_limit = memory_limit_mb if memory_limit_mb is not None else settings.sandbox_memory_mb
+
+    analysis = analyze_python_code(source_code, require_run_entrypoint=True)
+    if not analysis.passed:
+        raise SecurityViolationError(
+            "Tool source failed static security analysis and was blocked from execution.",
+            details={"static_analysis": analysis.to_dict()},
+        )
+
+    base_dir = settings.sandbox_path
+    work_dir = Path(tempfile.mkdtemp(prefix="nx_sbx_", dir=str(base_dir)))
+    tool_file = work_dir / "tool.py"
+    boot_file = work_dir / "_bootstrap.py"
+    tool_file.write_text(source_code, encoding="utf-8")
+
+    # Wait: _bootstrap needs real open/compile/exec captured BEFORE deleting builtins!
+    # Fix cleanly by capturing _real_compile/_real_exec/_orig_open before delattr.
+    bootstrap_code = (
+        "import builtins, json, sys\n"
+        f"ALLOWED_IMPORTS = {set(ALLOWED_IMPORTS)!r}\n"
+        "_real_import = builtins.__import__\n"
+        "_real_compile = builtins.compile\n"
+        "_real_exec = builtins.exec\n"
+        "_real_open = builtins.open\n"
+        "def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):\n"
+        "    top = name.split('.', 1)[0]\n"
+        "    if level != 0 or top not in ALLOWED_IMPORTS:\n"
+        "        raise ImportError(f'Sandbox blocked import: {name}')\n"
+        "    return _real_import(name, globals, locals, fromlist, level)\n"
+        "def _main():\n"
+        f"    raw_in = sys.stdin.read({_MAX_OUTPUT_BYTES})\n"
+        "    payload = json.loads(raw_in) if raw_in.strip() else {}\n"
+        "    with _real_open(sys.argv[1], 'r', encoding='utf-8') as f:\n"
+        "        src = f.read()\n"
+        "    builtins.__import__ = _safe_import\n"
+        "    for b in ('eval', 'exec', 'compile', 'open', 'input', 'breakpoint'):\n"
+        "        if hasattr(builtins, b):\n"
+        "            delattr(builtins, b)\n"
+        "    ns = {'__name__': 'nexus_sandbox_tool'}\n"
+        "    _real_exec(_real_compile(src, 'tool.py', 'exec'), ns)\n"
+        "    fn = ns.get('run')\n"
+        "    if not callable(fn):\n"
+        "        raise ValueError('Tool must define callable run(params)')\n"
+        "    result = fn(payload)\n"
+        "    sys.stdout.write(json.dumps({'ok': True, 'result': result}, default=str))\n"
+        "if __name__ == '__main__':\n"
+        "    try:\n"
+        "        _main()\n"
+        "    except Exception as exc:\n"
+        "        sys.stdout.write(json.dumps({'ok': False, 'error': f'{type(exc).__name__}: {exc}'}))\n"
+        "        sys.exit(1)\n"
+    )
+    boot_file.write_text(bootstrap_code, encoding="utf-8")
+
+    # Minimal clean environment — never pass host API keys, JWT secrets, or DB URLs!
+    minimal_env: dict[str, str] = {
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    if os.name == "nt":
+        for k in ("SYSTEMROOT", "WINDIR"):
+            if k in os.environ:
+                minimal_env[k] = os.environ[k]
+    else:
+        minimal_env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+
+    start = time.perf_counter()
+    peak_mb = 0.0
+    mem_exceeded = False
+    timed_out = False
+    stop_event = threading.Event()
+
+    try:
+        proc = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-I", str(boot_file), str(tool_file)],
+            cwd=str(work_dir),
+            env=minimal_env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+
+        def _monitor_memory() -> None:
+            nonlocal peak_mb, mem_exceeded
+            while not stop_event.is_set() and proc.poll() is None:
+                try:
+                    p = psutil.Process(proc.pid)
+                    rss = p.memory_info().rss
+                    for child in p.children(recursive=True):
+                        rss += child.memory_info().rss
+                    mb = rss / (1024 * 1024)
+                    if mb > peak_mb:
+                        peak_mb = mb
+                    if mb > mem_limit:
+                        mem_exceeded = True
+                        _kill_process_tree(proc.pid)
+                        break
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    break
+                time.sleep(0.05)
+
+        monitor = threading.Thread(target=_monitor_memory, daemon=True)
+        monitor.start()
+
+        input_json = json.dumps(params, default=str)
+        try:
+            stdout_data, stderr_data = proc.communicate(input=input_json, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_process_tree(proc.pid)
+            stdout_data, stderr_data = proc.communicate()
+        finally:
+            stop_event.set()
+            monitor.join(timeout=1.0)
+
+        duration_ms = (time.perf_counter() - start) * 1000.0
+        stdout_data = (stdout_data or "")[:_MAX_OUTPUT_BYTES]
+        stderr_data = (stderr_data or "")[:4096]
+
+        if timed_out:
+            return SandboxResult(
+                ok=False,
+                output=None,
+                error=f"Execution timed out after {timeout:.1f}s.",
+                duration_ms=duration_ms,
+                peak_memory_mb=round(peak_mb, 2),
+                timed_out=True,
+                static_report=analysis.to_dict(),
+            )
+        if mem_exceeded:
+            return SandboxResult(
+                ok=False,
+                output=None,
+                error=f"Execution exceeded memory limit ({mem_limit} MB).",
+                duration_ms=duration_ms,
+                peak_memory_mb=round(peak_mb, 2),
+                memory_exceeded=True,
+                static_report=analysis.to_dict(),
+            )
+
+        try:
+            parsed = json.loads(stdout_data) if stdout_data.strip() else {}
+        except json.JSONDecodeError:
+            raise SandboxExecutionError(
+                "Sandbox tool returned invalid JSON output.",
+                details={"stderr": stderr_data},
+            ) from None
+
+        if parsed.get("ok"):
+            return SandboxResult(
+                ok=True,
+                output=parsed.get("result"),
+                error=None,
+                duration_ms=duration_ms,
+                peak_memory_mb=round(peak_mb, 2),
+                static_report=analysis.to_dict(),
+            )
+        return SandboxResult(
+            ok=False,
+            output=None,
+            error=parsed.get("error") or stderr_data or "Sandbox execution failed.",
+            duration_ms=duration_ms,
+            peak_memory_mb=round(peak_mb, 2),
+            static_report=analysis.to_dict(),
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
