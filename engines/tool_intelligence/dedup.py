@@ -17,11 +17,10 @@ from sqlalchemy.orm import Session
 
 from core.config import get_settings
 from core.errors import NotFoundError, ValidationFailureError
-from core.types import Principal, TrustStatus, utc_now
+from core.types import Principal, TrustStatus
 from engines.tool_intelligence.common import (
     behavior_signature,
     behavior_similarity,
-    canonical_json,
     description_similarity,
     iso,
     probe_similarity,
@@ -181,9 +180,7 @@ class SemanticDeduplicator:
             schema_sim >= thresholds["schema"]
             or behavior_sim >= thresholds["behavior"]
             or (same_canonical and score >= thresholds["equivalent"])
-        ):
-            classification = "equivalent"
-        elif score >= thresholds["equivalent"]:
+        ) or score >= thresholds["equivalent"]:
             classification = "equivalent"
         elif score >= thresholds["similar"]:
             classification = "similar"

@@ -42,6 +42,11 @@ dev = [
 [project.scripts]
 nexus-toolx = "main:cli"
 
+[tool.setuptools]
+# main.py is a top-level single-file module (the CLI entrypoint), which the
+# packages.find directive below does not discover on its own.
+py-modules = ["main"]
+
 [tool.setuptools.packages.find]
 include = [
     "core*",

@@ -14,14 +14,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.config import get_settings
-from core.types import Principal, TrustStatus
+from core.types import Principal, TrustStatus, utc_now
 from engines.tool_intelligence.benchmark import ToolBenchmarkEngine
 from engines.tool_intelligence.capability import CapabilityDetector
+from engines.tool_intelligence.common import iso
 from engines.tool_intelligence.dedup import SemanticDeduplicator
 from engines.tool_intelligence.delegation import AgentDelegationService
 from engines.tool_intelligence.events import event_bus, serialize_event
-from engines.tool_intelligence.common import iso
-from core.types import utc_now
 from engines.tool_intelligence.generator import ToolGenerator
 from engines.tool_intelligence.harvester import ToolHarvester
 from engines.tool_intelligence.lifecycle import ToolLifecycleService
@@ -36,8 +35,8 @@ from storage.models import (
     GenerationTask,
     HarvestEvent,
     PlatformEvent,
-    SelectionDecision,
     SecurityFinding,
+    SelectionDecision,
     ToolRegistryRecord,
     ToolTest,
     VerificationRun,

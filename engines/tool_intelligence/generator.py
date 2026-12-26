@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.config import get_settings
 from core.errors import NotFoundError, ValidationFailureError
-from core.types import Principal, ToolSource, TOOL_CATEGORIES, utc_now
+from core.types import TOOL_CATEGORIES, Principal, ToolSource
 from engines.tool_intelligence.capability import CapabilityDetector
 from engines.tool_intelligence.common import canonical_capability, iso, sha256_text, slug_identifier
 from engines.tool_intelligence.events import event_bus
@@ -22,6 +23,8 @@ from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_scope, require_tenant_match
 from execution.sandbox.static_analyzer import ALLOWED_IMPORTS
 from storage.models import GenerationAttempt, GenerationTask, ToolRegistryRecord
+
+logger = logging.getLogger("tool_intelligence.generator")
 
 
 def serialize_task(task: GenerationTask, *, attempts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -724,7 +727,8 @@ class ToolGenerator:
                 if raw_text:
                     provider_used = provider
                     break
-            except Exception:  # noqa: BLE001 - provider failure falls back to delegation
+            except Exception as exc:  # noqa: BLE001 - provider failure falls back to delegation
+                logger.warning("Provider '%s' generation attempt failed: %s", provider, f"{type(exc).__name__}: {exc}"[:300])
                 continue
         if not raw_text:
             return None

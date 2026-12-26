@@ -19,8 +19,6 @@ from agents.gateway.engine import UniversalAgentGateway
 from agents.pipeline import AgentExecutionPipeline
 from agents.specialists.roster import SPECIALIST_PROFILES
 from api.deps import get_current_principal
-from api.tool_center import router as tool_center_router
-from api.tool_intelligence import router as tool_intelligence_router
 from api.schemas import (
     AgentPipelineRequest,
     AgentRegisterRequest,
@@ -54,6 +52,8 @@ from api.schemas import (
     WorkflowCreateRequest,
     WorkflowExecuteRequest,
 )
+from api.tool_center import router as tool_center_router
+from api.tool_intelligence import router as tool_intelligence_router
 from core.config import get_settings
 from core.errors import ConflictError, NexusError, NotFoundError, ValidationFailureError
 from core.intelligence.catalog import ALL_30_ENGINES
