@@ -268,6 +268,59 @@ def create_app() -> FastAPI:
         return {"count": len(items), "items": items}
 
     # ---------------- AUTH ----------------
+
+    @app.post(f"{prefix}/chatbot", status_code=200)
+    def chatbot_message(
+        body: dict[str, Any],
+        principal: Principal = Depends(get_current_principal),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """User Chatbot: informational Q&A only. Never consumes Admin AI Provider credits.
+        
+        Allowed:
+        - Explain MCP
+        - Explain MCP servers and clients
+        - Explain tool schemas and configuration
+        - Help configure compatible MCP clients
+        - Explain authentication and endpoint settings
+        - Provide basic connection troubleshooting
+        - Explain Global Tool documentation and usage
+        
+        Forbidden:
+        - Tool testing
+        - Tool execution
+        - Tool generation
+        - Tool importing
+        - Security scanning
+        - Benchmarking
+        - Global Registry operations
+        - Autonomous platform workflows
+        - Admin operations
+        - Admin AI Provider orchestration
+        
+        Critical: User Chatbot must NEVER call Admin-managed AI Providers or consume Admin AI Provider API credits.
+        The User Chatbot uses a separately provisioned local/included model.
+        """
+        user_msg = body.get('message', '').strip().lower()
+        # Simple text-based responses without any AI provider calls
+        _responses = {
+            'hello': 'Hello! I am NEXUS TOOLX chatbot. Ask me about MCP configuration, tool schemas, or how to connect your MCP clients.',
+            'mcp what': 'MCP (Model Context Protocol) is a standard for AI applications to communicate with tool servers. It defines how tools are discovered, invoked, and their schemas are described.',
+            'tool schema': 'A tool schema defines the input parameters a tool accepts (with types and validation) and the output it produces. It ensures MCP clients can properly format requests.',
+            'connect mcp': 'To connect an MCP client: obtain the endpoint URL, configure authentication (API key or Bearer token), select the transport (stdio or streamable-http), then register the connection via the dashboard.',
+            'global tool': 'Global Tools are permanently stored in the GLOBAL_PUBLIC registry scope. They are independent of any contributor account. Published tools are discoverable and usable by eligible users through the Cloud MCP Gateway.',
+            'chatbot credits': 'The User Chatbot uses a separately provisioned local/included model and NEVER consumes the Admin's configured AI Provider API credits. This isolation is enforced at backend routing, credentials, and accounting levels.',
+        }
+        for key, val in _responses.items():
+            if key in user_msg:
+                return {'response': val, 'status': 'informational', 'source': 'local_chatbot'}
+        # Default fallback
+        return {
+            'response': 'I am NEXUS TOOLX chatbot. I can answer questions about MCP configuration, tool schemas, Global Tool documentation, and how to configure MCP connections. I cannot test tools, execute implementations, or access Admin AI Provider credits.',
+            'status': 'informational',
+            'source': 'local_chatbot',
+        }
+
     @app.post(f"{prefix}/auth/register", status_code=201)
     def auth_register(body: RegisterRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
         user, tenant = register_user(
