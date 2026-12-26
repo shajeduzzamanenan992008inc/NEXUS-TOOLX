@@ -1,99 +1,19 @@
 import { useEffect, useState } from 'react';
-import {
-  Activity,
-  Bot,
-  Brain,
-  Cpu,
-  Database,
-  FlaskConical,
-  GitBranch,
-  Layers,
-  Lock,
-  LogOut,
-  Network,
-  PackagePlus,
-  Radar,
-  Search,
-  Settings,
-  ShieldCheck,
-  Sparkles,
-  Wrench,
-  Binary,
-} from 'lucide-react';
-import { apiRequest, getToken, setToken } from './api';
-import {
-  AgentCenterSection,
-  KnowledgeGraphSection,
-  MemorySection,
-  ModelCenterSection,
-  MultiAgentSection,
-  OrchestratorSection,
-  OverviewSection,
-  ResearchSection,
-} from './sections/CoreSections';
-import {
-  AgentImportSection,
-  FederationSection,
-  ReverseEngineeringSection,
-  ToolFactorySection,
-  ToolRegistrySection,
-  WorkflowStudioSection,
-} from './sections/EcosystemSections';
-import {
-  AdminSection,
-  AnalyticsSection,
-  SecurityCenterSection,
-  VerificationLabSection,
-} from './sections/GovernanceSections';
-import { ToolIntelligenceSection } from './sections/ToolIntelligenceSections';
+import { apiRequest } from './api';
 
 type SectionId =
-  | 'overview'
-  | 'agents'
-  | 'models'
-  | 'orchestrator'
-  | 'multi-agent'
-  | 'memory'
-  | 'kg'
-  | 'research'
-  | 'tools'
-  | 'factory'
-  | 'tool-intelligence'
-  | 'import'
-  | 'federation'
-  | 'reverse-eng'
-  | 'workflows'
-  | 'security'
-  | 'verification'
-  | 'analytics'
-  | 'admin';
+  | 'admin'
+  | 'user';
 
 const NAV_ITEMS: { id: SectionId; label: string; icon: any }[] = [
-  { id: 'overview', label: 'Overview', icon: Layers },
-  { id: 'agents', label: 'Agent Center', icon: Bot },
-  { id: 'models', label: 'Model Center', icon: Cpu },
-  { id: 'orchestrator', label: 'Intelligence Orchestrator', icon: Brain },
-  { id: 'multi-agent', label: 'Multi-Agent Network', icon: Network },
-  { id: 'memory', label: 'Memory Center', icon: Database },
-  { id: 'kg', label: 'Knowledge Graph', icon: GitBranch },
-  { id: 'research', label: 'Research Center', icon: Search },
-  { id: 'tools', label: 'Tool Registry', icon: Wrench },
-  { id: 'factory', label: 'AI Tool Factory', icon: Sparkles },
-  { id: 'tool-intelligence', label: 'Tool Intelligence', icon: Radar },
-  { id: 'import', label: 'Agent Import Center', icon: PackagePlus },
-  { id: 'federation', label: 'MCP Federation Hub', icon: Network },
-  { id: 'reverse-eng', label: 'Reverse Engineering Lab', icon: Binary },
-  { id: 'workflows', label: 'Workflow Studio', icon: GitBranch },
-  { id: 'security', label: 'Security Center', icon: ShieldCheck },
-  { id: 'verification', label: 'Testing & Verification', icon: FlaskConical },
-  { id: 'analytics', label: 'Analytics', icon: Activity },
-  { id: 'admin', label: 'Administration', icon: Settings },
+  { id: 'admin', label: 'Admin Dashboard', icon: Settings },
+  { id: 'user', label: 'User Dashboard', icon: Layers },
 ];
 
 export default function App() {
   const [principal, setPrincipal] = useState<any>(null);
   const [checking, setChecking] = useState(Boolean(getToken()));
-  const [active, setActive] = useState<SectionId>('overview');
+  const [active, setActive] = useState<SectionId>('admin');
 
   // Auth form state
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -236,25 +156,8 @@ export default function App() {
         </header>
 
         <main className="content">
-          {active === 'overview' && <OverviewSection />}
-          {active === 'agents' && <AgentCenterSection />}
-          {active === 'models' && <ModelCenterSection />}
-          {active === 'orchestrator' && <OrchestratorSection />}
-          {active === 'multi-agent' && <MultiAgentSection />}
-          {active === 'memory' && <MemorySection />}
-          {active === 'kg' && <KnowledgeGraphSection />}
-          {active === 'research' && <ResearchSection />}
-          {active === 'tools' && <ToolRegistrySection />}
-          {active === 'factory' && <ToolFactorySection />}
-          {active === 'tool-intelligence' && <ToolIntelligenceSection />}
-          {active === 'import' && <AgentImportSection />}
-          {active === 'federation' && <FederationSection />}
-          {active === 'reverse-eng' && <ReverseEngineeringSection />}
-          {active === 'workflows' && <WorkflowStudioSection />}
-          {active === 'security' && <SecurityCenterSection />}
-          {active === 'verification' && <VerificationLabSection />}
-          {active === 'analytics' && <AnalyticsSection />}
-          {active === 'admin' && <AdminSection />}
+          {active === 'admin' && <AdminDashboardSection />}
+          {active === 'user' && <UserDashboardSection />}
         </main>
       </div>
     </div>

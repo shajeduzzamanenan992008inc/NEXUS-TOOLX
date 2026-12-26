@@ -861,6 +861,48 @@ class BenchmarkRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TemporaryRegistry(Base):
+    """Temporary Registry for tools preserved during AI credit exhaustion.
+
+    When AI Provider credits, quota, rate limits, or required capacity are exhausted before
+    mandatory verification is complete, the submission must be preserved in TEMPORARY REGISTRY.
+    Do not lose the tool. Do not skip required tests. Do not publish an unverified tool.
+
+    Statuses:
+    - PENDING_VERIFICATION
+    - AI_LIMIT_PAUSED
+    - PROVIDER_UNAVAILABLE
+    - TESTING_IN_PROGRESS
+    - VERIFICATION_BLOCKED
+    - SECURITY_FAILED
+    - VERIFICATION_FAILED
+    - READY_FOR_PUBLICATION
+    - APPROVED
+    - REJECTED
+    """
+    __tablename__ = "temporary_registry"
+    __table_args__ = (Index("ix_temp_reg_tenant_status", "tenant_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(40), nullable=False)  # "tool" | "generation_task"
+    subject_id: Mapped[str] = mapped_column(String(36), nullable=False)  # tool_id or task_id
+    status: Mapped[str] = mapped_column(String(32), default="PENDING_VERIFICATION", nullable=False)
+    tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    risk_level: Mapped[str] = mapped_column(String(24), default="low", nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    stages_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    stages_total: Mapped[int] = mapped_column(Integer, default=22, nullable=False)  # 22 mandatory checks
+    checkpoint_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_provider_checkpoint: Mapped[str | None] = mapped_column(String(120), nullable=True)  # provider/version at pause
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class BenchmarkMeasurement(Base):
     __tablename__ = "tool_benchmark_measurements"
     __table_args__ = (Index("ix_tool_bench_meas_run", "benchmark_run_id", "tool_id"),)
