@@ -1,0 +1,61 @@
+name: NEXUS TOOLX Deploy (approval-gated, prepared)
+
+# PREPARED WORKFLOW — not executed or verified yet. Configure GitHub Environments
+# ("staging" and "production") with required reviewers. Production deployment is
+# blocked until an authorized reviewer approves the run. Required secrets:
+#   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_PATH (remote compose directory)
+# and GHCR_PULL_TOKEN if the package is private. The remote host must already have
+# a configured, untracked .env and docker-compose.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options: [staging, production]
+      image_tag:
+        description: "Immutable image tag (for example sha-<commit> or 1.0.0-rc.1)"
+        required: true
+      confirm:
+        description: "Type DEPLOY to confirm"
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    if: ${{ inputs.confirm == 'DEPLOY' }}
+    steps:
+      - name: Validate requested tag
+        run: |
+          if ! printf '%s' "${{ inputs.image_tag }}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "Invalid image_tag"; exit 1
+          fi
+      - name: Deploy immutable image over SSH and verify readiness
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.DEPLOY_PATH }}"
+            export IMAGE_TAG="${{ inputs.image_tag }}"
+            docker compose pull api worker
+            docker compose up -d --no-build api worker
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8000/api/v1/ready; then
+                echo "deployment healthy"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "deployment health check failed"
+            docker compose logs --tail=100 api worker
+            exit 1

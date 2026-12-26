@@ -22,6 +22,29 @@ from memory.engine import PersistentMemoryEngine
 from models.router.engine import ModelIntelligenceRouter, RoutingRequirements
 
 
+def analyze_intent(objective: str) -> dict[str, Any]:
+    """Deterministic keyword-based intent analysis shared by orchestrator and agent pipeline."""
+    low = objective.lower()
+    intents: list[str] = []
+    mapping = {
+        "coding": ("code", "python", "typescript", "bug", "refactor", "api", "function"),
+        "research": ("research", "evidence", "paper", "source", "citation", "analyze"),
+        "security": ("security", "auth", "sandbox", "audit", "vuln", "permission"),
+        "tool_creation": ("create tool", "build tool", "new tool", "factory", "mcp"),
+        "data_analysis": ("stats", "data", "sql", "metric", "math", "simulate"),
+        "planning": ("plan", "roadmap", "strategy", "architecture", "design"),
+    }
+    for intent, kws in mapping.items():
+        if any(k in low for k in kws):
+            intents.append(intent)
+    return {
+        "primary_intent": intents[0] if intents else "general",
+        "detected_intents": intents or ["general"],
+        "prefer_coding": "coding" in intents,
+        "prefer_reasoning": bool({"research", "planning", "security"} & set(intents)),
+    }
+
+
 class CognitiveOrchestrator:
     """Central intelligence coordinator connecting all NEXUS TOOLX layers."""
 
@@ -37,25 +60,7 @@ class CognitiveOrchestrator:
         self.multi_agent = MultiAgentOrchestrator()
 
     def analyze_intent(self, objective: str) -> dict[str, Any]:
-        low = objective.lower()
-        intents: list[str] = []
-        mapping = {
-            "coding": ("code", "python", "typescript", "bug", "refactor", "api", "function"),
-            "research": ("research", "evidence", "paper", "source", "citation", "analyze"),
-            "security": ("security", "auth", "sandbox", "audit", "vuln", "permission"),
-            "tool_creation": ("create tool", "build tool", "new tool", "factory", "mcp"),
-            "data_analysis": ("stats", "data", "sql", "metric", "math", "simulate"),
-            "planning": ("plan", "roadmap", "strategy", "architecture", "design"),
-        }
-        for intent, kws in mapping.items():
-            if any(k in low for k in kws):
-                intents.append(intent)
-        return {
-            "primary_intent": intents[0] if intents else "general",
-            "detected_intents": intents or ["general"],
-            "prefer_coding": "coding" in intents,
-            "prefer_reasoning": bool({"research", "planning", "security"} & set(intents)),
-        }
+        return analyze_intent(objective)
 
     def orchestrate(
         self,

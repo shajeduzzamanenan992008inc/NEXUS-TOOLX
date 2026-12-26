@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from core.types import (
     AutonomyLevel,
@@ -55,7 +55,7 @@ class ToolCreateRequest(BaseModel):
 
 class ToolExecuteRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
-    has_approval: bool = False
+    # Approval is verified server-side from ApprovalRequest rows; no client flag exists.
     timeout_seconds: float | None = Field(default=None, ge=0.5, le=60.0)
 
 
@@ -161,6 +161,12 @@ class MultiAgentRequest(BaseModel):
     selected_roles: list[SpecialistRole] = Field(default_factory=list)
 
 
+class AgentPipelineRequest(BaseModel):
+    objective: str = Field(min_length=4, max_length=4000)
+    max_agents: int = Field(default=5, ge=2, le=8)
+    allowed_tool_names: list[str] | None = None
+
+
 class DecisionRequest(BaseModel):
     question: str
     criteria_weights: dict[str, float]
@@ -185,6 +191,8 @@ class McpConnectionCreateRequest(BaseModel):
     credential: str = ""
     timeout_seconds: float = 20.0
     rate_limit_rpm: int = 60
+    stdio_args: list[str] = Field(default_factory=list)
+    stdio_env: dict[str, str] = Field(default_factory=dict)
 
 
 class WorkflowCreateRequest(BaseModel):
@@ -195,7 +203,7 @@ class WorkflowCreateRequest(BaseModel):
 
 class WorkflowExecuteRequest(BaseModel):
     input_payload: dict[str, Any] = Field(default_factory=dict)
-    has_approval: bool = False
+    # Approval is verified server-side from ApprovalRequest rows; no client flag exists.
 
 
 class ReverseEngOpenApiRequest(BaseModel):
@@ -234,3 +242,225 @@ class ImprovementCreateRequest(BaseModel):
 class EmergencyStopRequest(BaseModel):
     stop: bool
     reason: str = "operator_action"
+
+
+class ToolCenterImportRequest(BaseModel):
+    manifest: dict[str, Any]
+    apply: bool = False
+    resolutions: dict[str, Any] = Field(default_factory=dict)
+    collection_id: str | None = None
+
+
+class ToolCenterExportRequest(BaseModel):
+    tool_ids: list[str] | None = None
+    collection_id: str | None = None
+    all_eligible: bool = False
+    version: str | None = None
+    format: str = "zip"
+    include_source: bool = True
+
+
+class CollectionCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    description: str = ""
+
+
+class CollectionRenameRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    description: str | None = None
+
+
+class CollectionToolsRequest(BaseModel):
+    tool_ids: list[str] = Field(min_length=1)
+
+
+class ConfirmRequest(BaseModel):
+    confirm: str = ""
+
+
+class BackupCreateRequest(BaseModel):
+    backup_type: str = "registry"
+    collection_id: str | None = None
+    tool_id: str | None = None
+    version: str | None = None
+    name: str = ""
+
+
+class BackupRestoreRequest(BaseModel):
+    confirm: str = ""
+    resolutions: dict[str, Any] = Field(default_factory=dict)
+
+
+class GitHubConnectionCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    repository: str = Field(min_length=3, max_length=240)
+    branch: str = "main"
+    storage_dir: str = "tools"
+    token: str = ""
+
+
+class GitHubCompareRequest(BaseModel):
+    ref: str = ""
+    tool_ids: list[str] | None = None
+    collection_id: str | None = None
+
+
+class GitHubPullRequest(BaseModel):
+    ref: str = ""
+    apply: bool = False
+    resolutions: dict[str, Any] = Field(default_factory=dict)
+    collection_id: str | None = None
+
+
+class GitHubPushRequest(BaseModel):
+    tool_ids: list[str] | None = None
+    collection_id: str | None = None
+    all_eligible: bool = False
+    include_source: bool = True
+    branch: str = ""
+    new_branch: str = ""
+    create_pr: bool = False
+    commit_message: str = ""
+
+
+class GitHubBranchRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    from_branch: str = ""
+
+
+class ToolActionRequest(BaseModel):
+    reason: str = ""
+    note: str = ""
+
+
+# ---- Mission 27: Autonomous Tool Intelligence ----
+
+class ToolIntelligenceCapabilityRequest(BaseModel):
+    capability: str = Field(min_length=2, max_length=200)
+    objective: str = Field(default="", max_length=4000)
+    category: str | None = None
+    min_relevance: float = Field(default=0.15, ge=0.0, le=1.0)
+
+
+class ToolIntelligenceGenerateRequest(BaseModel):
+    capability: str = Field(min_length=2, max_length=200)
+    objective: str = Field(default="", max_length=4000)
+    category: str = ""
+    namespace: str = ""
+    tool_name: str = ""
+    spec: dict[str, Any] = Field(default_factory=dict)
+    test_cases: list[dict[str, Any]] | None = None
+    max_attempts: int | None = Field(default=None, ge=1, le=10)
+    project_id: str | None = None
+    run_now: bool = True
+
+
+class ToolIntelligenceDelegationCreateRequest(BaseModel):
+    capability: str = Field(min_length=2, max_length=200)
+    objective: str = Field(default="", max_length=4000)
+    category: str = "custom_ai_tools"
+    task_id: str | None = None
+    test_cases: list[dict[str, Any]] | None = None
+    namespace: str = ""
+    tool_name: str = ""
+    canonical_id: str = ""
+    version: str = ""
+    agent_id: str | None = None
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    deadline_seconds: int = Field(default=3600, ge=1, le=86400)
+
+
+class ToolIntelligenceDelegationSubmitRequest(BaseModel):
+    protocol: str = ""
+    candidate: dict[str, Any] = Field(default_factory=dict)
+    reported_tests: list[dict[str, Any]] = Field(default_factory=list)
+    response: dict[str, Any] | None = None
+
+
+class ToolIntelligenceDelegationSimulateRequest(BaseModel):
+    candidate_override: dict[str, Any] | None = None
+
+
+class ToolIntelligenceVerifyRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    candidate: dict[str, Any]
+    test_cases: list[dict[str, Any]] | None = None
+    suite_name: str = "independent_verification"
+    register_tool: bool = Field(default=False, alias="register")
+    subject_type: str = "candidate"
+    subject_id: str = ""
+
+
+class ToolIntelligenceHarvestRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    source: str = "all"
+    connection_name: str | None = None
+    path: str | None = None
+    manifests: list[dict[str, Any]] | None = None
+    register_tool: bool = Field(default=False, alias="register")
+    agent_id: str | None = None
+
+
+class ToolIntelligenceDedupCompareRequest(BaseModel):
+    tool_a_id: str = Field(min_length=1)
+    tool_b_id: str = Field(min_length=1)
+    probe: bool = False
+    probe_inputs: list[dict[str, Any]] | None = None
+    persist: bool = True
+
+
+class ToolIntelligenceDedupScanRequest(BaseModel):
+    tool_ids: list[str] | None = None
+    canonical_id: str | None = None
+    probe: bool = False
+    probe_inputs: list[dict[str, Any]] | None = None
+    persist: bool = True
+
+
+class ToolIntelligenceBenchmarkRequest(BaseModel):
+    canonical_id: str = ""
+    tool_ids: list[str] | None = None
+    test_cases: list[dict[str, Any]] | None = None
+    suite_name: str = "benchmark_suite"
+    runs: int | None = Field(default=None, ge=1, le=10)
+    weights: str | dict[str, float] | None = None
+
+
+class ToolIntelligenceStageVersionRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+    source_code: str = Field(min_length=1)
+    test_cases: list[dict[str, Any]] = Field(default_factory=list)
+    changelog: str = ""
+    input_schema: dict[str, Any] | None = None
+    output_schema: dict[str, Any] | None = None
+    dependencies: list[dict[str, Any]] | None = None
+    permissions: list[dict[str, Any]] | None = None
+    source_revision: str = ""
+    manifest: dict[str, Any] | None = None
+
+
+class ToolIntelligenceRecommendRequest(BaseModel):
+    canonical_id: str = Field(min_length=1, max_length=320)
+
+
+class ToolIntelligenceActivateRequest(BaseModel):
+    tool_id: str = Field(min_length=1)
+    version: str | None = None
+    reason: str = ""
+    approve_high_risk: bool = False
+    benchmark_run_id: str | None = None
+    manual_override: bool = False
+
+
+class ToolIntelligenceRollbackRequest(BaseModel):
+    tool_id: str | None = None
+    canonical_id: str | None = None
+    to_version: str | None = None
+    reason: str = ""
+
+
+class ToolIntelligenceProcessEventsRequest(BaseModel):
+    limit: int = Field(default=100, ge=1, le=500)
+    ignore_backoff: bool = False

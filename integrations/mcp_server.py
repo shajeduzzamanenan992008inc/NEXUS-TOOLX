@@ -19,9 +19,11 @@ from core.config import get_settings
 from core.intelligence.catalog import ALL_30_ENGINES
 from core.orchestrator.engine import CognitiveOrchestrator
 from core.types import AutonomyLevel, EpistemicLabel, MemoryCategory, Principal, UserRole
+from core.version import __version__
 from engines.research.engine import ResearchIntelligenceEngine
 from engines.tool_creation.engine import AIToolCreationEngine
 from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
+from execution.permissions.approvals import has_approved_request
 from execution.permissions.auth import (
     authenticate_api_key,
     ensure_default_tenant_and_bootstrap_admin,
@@ -58,7 +60,7 @@ def create_mcp_server() -> MCPServer:
         name=settings.mcp_server_name,
         title="NEXUS TOOLX",
         description="Universal AI Intelligence & Capability Infrastructure (30 engines, 3-level registry, multi-agent, memory, tool factory).",
-        version="1.0.0",
+        version=__version__,
     )
 
     discovery = UniversalToolDiscoveryEngine()
@@ -95,7 +97,15 @@ def create_mcp_server() -> MCPServer:
         params = json.loads(params_json) if params_json.strip() else {}
         with session_scope() as db:
             principal = _resolve_mcp_principal(db)
-            ex = executor.execute_tool(db, principal=principal, tool_id=tool_id, params=params)
+            approved = has_approved_request(
+                db,
+                tenant_id=principal.tenant_id,
+                action_type="tool_execute",
+                target_type="tool",
+                target_id=tool_id,
+                requested_by=principal.actor_id,
+            )
+            ex = executor.execute_tool(db, principal=principal, tool_id=tool_id, params=params, has_approval=approved)
             return json.dumps(
                 {
                     "execution_id": ex.id,
@@ -212,7 +222,7 @@ def create_mcp_server() -> MCPServer:
     def system_status() -> str:
         with session_scope() as db:
             tenants = len(list(db.scalars(select(Tenant.id))))
-            return json.dumps({"product": "NEXUS TOOLX", "version": "1.0.0", "engines": len(ALL_30_ENGINES), "tenants": tenants})
+            return json.dumps({"product": "NEXUS TOOLX", "version": __version__, "engines": len(ALL_30_ENGINES), "tenants": tenants})
 
     return server
 
@@ -226,13 +236,18 @@ def bootstrap_runtime_data() -> None:
         seed_default_providers(db, tenant.id)
 
 
-def run_mcp_server(transport: str | None = None) -> None:
+def run_mcp_server(transport: str | None = None, *, host: str | None = None, port: int | None = None) -> None:
     """Start the official MCP v2 server over stdio or streamable-http."""
     bootstrap_runtime_data()
     settings = get_settings()
     selected = transport or settings.mcp_transport
     server = create_mcp_server()
     if selected == "streamable-http":
-        server.run(transport="streamable-http")
+        server.run(
+            transport="streamable-http",
+            host=host or settings.mcp_host,
+            port=port or settings.mcp_port,
+            streamable_http_path=settings.mcp_streamable_path,
+        )
     else:
         server.run(transport="stdio")

@@ -18,7 +18,8 @@ from core.errors import ExternalProviderError, ValidationFailureError
 from models.providers.adapters import (
     CompletionRequest,
     CompletionResponse,
-    invoke_provider,
+    classify_provider_error,
+    invoke_provider_with_retry,
     is_provider_configured,
 )
 from storage.models import ModelProfile, ModelProvider, UsageMetric
@@ -170,7 +171,7 @@ class ModelIntelligenceRouter:
                 errors.append({"provider": provider.name, "error": "rate_limit_exceeded"})
                 continue
             try:
-                resp: CompletionResponse = await invoke_provider(
+                resp: CompletionResponse = await invoke_provider_with_retry(
                     provider_type=provider.provider_type,
                     base_url=provider.base_url,
                     api_key_env=provider.api_key_env,
@@ -198,6 +199,7 @@ class ModelIntelligenceRouter:
                     )
                 )
                 db.flush()
+                is_deterministic = provider.provider_type == "local_deterministic"
                 return {
                     "selected": cand.model_dump(),
                     "response": {
@@ -208,12 +210,24 @@ class ModelIntelligenceRouter:
                         "prompt_tokens": resp.prompt_tokens,
                         "completion_tokens": resp.completion_tokens,
                         "metadata": resp.raw_metadata or {},
+                        "deterministic_fallback": is_deterministic,
+                        "fallback_note": (
+                            "Deterministic local adapter (not an LLM response) because no live provider was selected."
+                            if is_deterministic
+                            else "Live provider response."
+                        ),
                     },
                     "failover_errors": errors,
                 }
             except Exception as exc:
-                provider.health_status = "degraded"
-                errors.append({"provider": provider.name, "error": str(exc)})
+                kind = classify_provider_error(exc)
+                if kind in {"authentication", "not_configured"}:
+                    provider.health_status = "unconfigured"
+                elif kind in {"rate_limit", "timeout", "network", "provider_error"}:
+                    provider.health_status = "degraded"
+                else:
+                    provider.health_status = "unhealthy"
+                errors.append({"provider": provider.name, "error_kind": kind, "error": str(exc)})
                 continue
 
         raise ExternalProviderError("All candidate model providers failed.", details={"errors": errors})

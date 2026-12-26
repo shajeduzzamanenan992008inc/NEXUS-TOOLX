@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.config import get_settings
-from core.errors import AuthenticationError, ConflictError
+from core.errors import AuthenticationError, AuthorizationError, ConflictError
 from core.types import AutonomyLevel, Principal, UserRole, utc_now
 from execution.permissions.audit import record_audit, record_security_event
 from execution.permissions.rbac import default_scopes_for_role
@@ -152,8 +152,11 @@ def register_user(
     role: UserRole = UserRole.MEMBER,
 ) -> tuple[User, Tenant]:
     norm_email = email.strip().lower()
+    settings = get_settings()
     tenant = db.scalar(select(Tenant).where(Tenant.slug == tenant_slug.strip().lower()))
     if tenant is None:
+        if settings.is_production and not settings.allow_tenant_self_signup:
+            raise AuthorizationError("New tenant self-registration is disabled in this deployment.")
         tenant = Tenant(slug=tenant_slug.strip().lower(), name=f"{tenant_slug} Workspace")
         db.add(tenant)
         db.flush()
@@ -164,6 +167,9 @@ def register_user(
 
     # First user in a brand-new tenant becomes admin if no admin exists yet.
     has_any_user = db.scalar(select(User.id).where(User.tenant_id == tenant.id).limit(1)) is not None
+    if has_any_user and role in {UserRole.ADMIN, UserRole.OPERATOR}:
+        # Public self-registration must never mint privileged roles in an existing tenant.
+        raise AuthorizationError("Self-registration cannot assign admin or operator roles.")
     assigned_role = role if has_any_user else UserRole.ADMIN
 
     user = User(

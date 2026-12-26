@@ -1,15 +1,35 @@
+x-app-environment: &app-environment
+  APP_ENV: production
+  APP_HOST: 0.0.0.0
+  APP_PORT: "8000"
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/nexus_toolx
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+  ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
+  ALLOW_TENANT_SELF_SIGNUP: "false"
+  ENABLE_API_DOCS: "false"
+  CORS_ORIGINS: ${CORS_ORIGINS:-https://nexus.example.com}
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+  SANDBOX_ALLOW_NETWORK: "false"
+  SANDBOX_TIMEOUT_SECONDS: "15"
+  SANDBOX_MEMORY_MB: "256"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: nexus_toolx
       POSTGRES_USER: nexus
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus_dev_change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    # Bound to localhost only; never expose the database publicly.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./storage/migrations/sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexus -d nexus_toolx"]
       interval: 10s
@@ -18,9 +38,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
+    # Bound to localhost only; never expose Redis publicly.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -33,19 +55,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: nexus-toolx:${IMAGE_TAG:-latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_HOST: 0.0.0.0
-      APP_PORT: 8000
-      DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD:-nexus_dev_change_me}@postgres:5432/nexus_toolx
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-      SANDBOX_ALLOW_NETWORK: "false"
-      SANDBOX_TIMEOUT_SECONDS: "15"
-      SANDBOX_MEMORY_MB: "256"
+      <<: *app-environment
     ports:
-      - "8000:8000"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,22 +72,30 @@ services:
     tmpfs:
       - /tmp
       - /app/data/sandbox
+    volumes:
+      - backups:/app/backups
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   worker:
     build:
       context: .
       dockerfile: Dockerfile
+    image: nexus-toolx:${IMAGE_TAG:-latest}
     command: ["python", "main.py", "worker"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD:-nexus_dev_change_me}@postgres:5432/nexus_toolx
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
-      SANDBOX_ALLOW_NETWORK: "false"
+      <<: *app-environment
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,6 +105,8 @@ services:
     tmpfs:
       - /tmp
       - /app/data/sandbox
+    volumes:
+      - backups:/app/backups
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -88,3 +115,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  backups:

@@ -110,8 +110,10 @@ class McpFederationEngine:
         if transport == "stdio":
             metadata["args"] = list(stdio_args or [])
             if stdio_env:
-                # Store only non-secret env var names; values come from the process environment.
-                metadata["env"] = {str(k): str(v) for k, v in stdio_env.items()}
+                # Environment overrides may contain secrets (e.g. database URLs, tokens):
+                # encrypt every value at rest with Fernet, never store plaintext.
+                metadata["env"] = {str(k): encrypt_secret(str(v)) for k, v in stdio_env.items()}
+                metadata["env_encrypted"] = True
 
         conn = McpConnection(
             tenant_id=principal.tenant_id,
@@ -172,6 +174,16 @@ class McpFederationEngine:
         conn.discovered_tools_count = sync["tools_count"]
         conn.health_status = "healthy"
         conn.last_sync_at = utc_now()
+        meta = dict(conn.metadata_json or {})
+        meta["last_discovery"] = {
+            "tools_count": sync["tools_count"],
+            "resources_count": sync["resources_count"],
+            "prompts_count": sync["prompts_count"],
+            "collisions": len(sync["collisions"]),
+            "server_capabilities": sync["server_capabilities"],
+            "server_info": sync["server_info"],
+        }
+        conn.metadata_json = meta
         db.flush()
         return {
             "connection_id": conn.id,
@@ -235,6 +247,8 @@ class McpFederationEngine:
                 )
             )
             if exists is not None:
+                if exists.lifecycle_status == "missing":
+                    exists.lifecycle_status = "active"
                 continue
             self.registry.register_tool(
                 db,
@@ -249,17 +263,61 @@ class McpFederationEngine:
                 output_schema={"type": "object"},
                 origin_ref=f"mcp://{conn.name}/{t.name}",
                 trust_status=TrustStatus.UNTRUSTED,  # Must pass review before trusted status.
+                source_mcp_server=conn.name,
+                original_tool_id=t.name,
+                runtime_requirements={"mcp_transport": conn.transport, "mcp_server": conn.name},
             )
             imported.append(t.name)
 
+        # A newer MCP release must not delete or silently hide registered tools.
+        # Tools that disappear are marked MISSING for review; their history remains.
+        current_names = {t.name for t in tools}
+        missing: list[str] = []
+        existing_rows = list(
+            db.scalars(
+                select(ToolRegistryRecord).where(
+                    ToolRegistryRecord.tenant_id == principal.tenant_id,
+                    ToolRegistryRecord.namespace == ns,
+                    ToolRegistryRecord.source == ToolSource.EXTERNAL_MCP.value,
+                )
+            )
+        )
+        for row in existing_rows:
+            if row.name not in current_names:
+                if row.lifecycle_status != "missing":
+                    row.lifecycle_status = "missing"
+                    missing.append(row.name)
+            elif row.lifecycle_status == "missing":
+                row.lifecycle_status = "active"
+        if missing:
+            record_audit(
+                db,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.actor_id,
+                actor_type=principal.actor_type,
+                action="tool.mcp_missing_marked",
+                resource_type="mcp_connection",
+                resource_id=conn.id,
+                details={"server": conn.name, "missing_tools": missing},
+            )
+        db.flush()
+
+        server_info = getattr(session, "server_info", None)
+        capabilities = getattr(session, "server_capabilities", None)
         return {
             "tools_count": len(tools),
             "tools": [t.name for t in tools],
             "resources_count": len(resources),
             "prompts_count": len(prompts),
             "newly_imported": imported,
+            "missing_tools": missing,
             "collisions": collisions,
-            "server_info": getattr(session, "server_info", None),
+            "server_info": (
+                server_info.model_dump() if hasattr(server_info, "model_dump") else server_info
+            ),
+            "server_capabilities": (
+                capabilities.model_dump() if hasattr(capabilities, "model_dump") else capabilities
+            ),
         }
 
     async def health_check(self, db: Session, *, principal: Principal, connection_id: str) -> dict[str, Any]:
@@ -298,7 +356,7 @@ class McpFederationEngine:
                 "full_name": f"{r.namespace}.{r.name}",
                 "trust_status": r.trust_status,
                 "input_schema": r.input_schema,
-                "origin_ref": getattr(r, "origin_ref", None),
+                "origin_ref": (r.compatibility or {}).get("origin_ref"),
             }
             for r in rows
         ]

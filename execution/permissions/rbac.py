@@ -9,6 +9,8 @@ ROLE_DEFAULT_SCOPES: dict[UserRole, list[str]] = {
     UserRole.ADMIN: ["*"],
     UserRole.OPERATOR: [
         "tools:*",
+        "collections:*",
+        "github:*",
         "agents:*",
         "models:*",
         "memory:*",
@@ -27,8 +29,14 @@ ROLE_DEFAULT_SCOPES: dict[UserRole, list[str]] = {
         "tools:read",
         "tools:create",
         "tools:import",
+        "tools:export",
+        "tools:restore",
+        "tools:manage",
         "tools:execute",
         "tools:test",
+        "collections:read",
+        "collections:manage",
+        "github:read",
         "workflows:*",
         "agents:read",
         "agents:register",
@@ -50,6 +58,7 @@ ROLE_DEFAULT_SCOPES: dict[UserRole, list[str]] = {
     ],
     UserRole.ANALYST: [
         "tools:read",
+        "collections:read",
         "agents:read",
         "models:read",
         "memory:read",
@@ -117,19 +126,20 @@ def enforce_autonomy(
     action_description: str,
     has_approval: bool = False,
 ) -> None:
-    """Enforce L0–L5 controlled autonomy gates on operations."""
+    """Enforce L0–L5 controlled autonomy gates on operations.
+
+    A persisted, backend-verified approval (``has_approval=True`` from an approved
+    ApprovalRequest) satisfies a higher required autonomy level; callers must never
+    pass this flag directly from client input.
+    """
     if principal.autonomy_level.rank < required_level.rank:
-        if required_level.rank <= AutonomyLevel.L2.rank and has_approval:
+        if has_approval:
             return
-        if required_level.rank >= AutonomyLevel.L2.rank and not has_approval:
-            raise ApprovalRequiredError(
-                f"Action '{action_description}' requires autonomy {required_level.value} or explicit approval "
-                f"(current principal level: {principal.autonomy_level.value}).",
-                details={
-                    "required_autonomy": required_level.value,
-                    "current_autonomy": principal.autonomy_level.value,
-                },
-            )
-        raise AuthorizationError(
-            f"Action '{action_description}' blocked under autonomy level {principal.autonomy_level.value}."
+        raise ApprovalRequiredError(
+            f"Action '{action_description}' requires autonomy {required_level.value} or explicit approval "
+            f"(current principal level: {principal.autonomy_level.value}).",
+            details={
+                "required_autonomy": required_level.value,
+                "current_autonomy": principal.autonomy_level.value,
+            },
         )

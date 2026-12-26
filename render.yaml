@@ -3,7 +3,7 @@ services:
     name: nexus-toolx-api
     runtime: docker
     plan: starter
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/ready
     envVars:
       - key: APP_ENV
         value: production
@@ -18,6 +18,14 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: ALLOW_TENANT_SELF_SIGNUP
+        value: "false"
+      - key: ENABLE_API_DOCS
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false
       - key: SANDBOX_ALLOW_NETWORK
         value: "false"
 
@@ -38,8 +46,17 @@ services:
           type: redis
           name: nexus-toolx-redis
           property: connectionString
+      # Must match the API service value; set both in the Render dashboard.
       - key: JWT_SECRET
         sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ALLOW_TENANT_SELF_SIGNUP
+        value: "false"
+      - key: ENABLE_API_DOCS
+        value: "false"
+      - key: SANDBOX_ALLOW_NETWORK
+        value: "false"
 
   - type: redis
     name: nexus-toolx-redis

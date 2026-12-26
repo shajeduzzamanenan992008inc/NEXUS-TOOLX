@@ -59,6 +59,29 @@ flowchart LR
     L6 --> L7L8L9
 ```
 
+## Runtime Integration (Mission 23)
+
+```mermaid
+flowchart TD
+    Client["MCP Clients / REST Clients"] --> MCP["MCP v2 Server: stdio | streamable-http"]
+    Client --> API["FastAPI Gateway + Dashboard"]
+    MCP --> EXEC["SecureExecutionEngine (RBAC, trust, schema, sandbox, audit)"]
+    API --> EXEC
+    API --> PIPE["AgentExecutionPipeline: intent -> plan -> agents -> discovery -> permission -> execute -> validate -> memory"]
+    PIPE --> EXEC
+    PIPE --> MEM["PersistentMemoryEngine (tenant isolated, lexical hash fallback)"]
+    PIPE --> MA["MultiAgentOrchestrator (bounded, critic, loop detection)"]
+    API --> WF["ToolCompositionEngine: DAG branching, parallel, retries, approval, cancellation"]
+    WF --> EXEC
+    API --> PROV["Provider Runtime: health, discovery, retry, streaming, classification"]
+    PROV --> ROUTER["ModelIntelligenceRouter (failover, rate limit, usage metrics)"]
+    FED["McpFederationEngine + McpSessionPool"] --> MCPREMOTE["External MCP servers (stdio / streamable-http)"]
+    FED --> EXEC
+    EXEC --> FED
+    API --> DIAG["Diagnostics: database, cache, MCP, providers, tools, agents, workflows, security"]
+    DIAG --> DASH["Dashboard real status (no hard-coded active badges)"]
+```
+
 ## Database Migrations
 - PostgreSQL SQL migrations: `storage/migrations/sql/001_initial_schema.{up,down}.sql` and `002_pgvector_extension.{up,down}.sql`.
 - Alembic migrations: `alembic.ini` and `storage/migrations/alembic/versions/0001_initial_schema.py`.
