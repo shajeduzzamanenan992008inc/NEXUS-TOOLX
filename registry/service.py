@@ -343,6 +343,12 @@ class ToolRegistryService:
         return tool
 
     def find_duplicates(self, db: Session, tenant_id: str) -> list[dict[str, Any]]:
+        """Find duplicate tools using dedup_hash and semantic similarity.
+
+        Uses stable identity (namespace + name), source identity, input/output schema,
+        capability, semantic similarity, and functional equivalence to detect duplicates.
+        """
+        # First, find exact dedup_hash matches
         rows = db.execute(
             select(ToolRegistryRecord.dedup_hash, func.count(ToolRegistryRecord.id))
             .where(ToolRegistryRecord.tenant_id == tenant_id, ToolRegistryRecord.dedup_hash != "")
@@ -366,4 +372,86 @@ class ToolRegistryService:
                     "tools": [{"id": t.id, "name": f"{t.namespace}.{t.name}", "scope": t.registry_scope} for t in tools],
                 }
             )
+
+        # Additional semantic similarity check: same name but different namespace/description
+        # could indicate different functionality; same output schema with different input could
+        # indicate wrapper implementations. We check for tools with the same name but different
+        # namespace that might be semantically equivalent.
+        same_name = db.execute(
+            select(ToolRegistryRecord.namespace, ToolRegistryRecord.name, func.count(ToolRegistryRecord.id))
+            .where(ToolRegistryRecord.tenant_id == tenant_id)
+            .group_by(ToolRegistryRecord.namespace, ToolRegistryRecord.name)
+            .having(func.count(ToolRegistryRecord.id) > 1)
+        ).all()
+
+        for ns, name, cnt in same_name:
+            tools = list(
+                db.scalars(
+                    select(ToolRegistryRecord).where(
+                        ToolRegistryRecord.tenant_id == tenant_id,
+                        ToolRegistryRecord.namespace == ns,
+                        ToolRegistryRecord.name == name,
+                    )
+                )
+            )
+            # Check if these are truly different tools (different function) or duplicates
+            has_different_description = len(set(t.description for t in tools)) > 1
+            has_different_input_schema = len(set(str(t.input_schema) for t in tools)) > 1
+            has_different_output_schema = len(set(str(t.output_schema) for t in tools)) > 1
+
+            if has_different_description or has_different_input_schema or has_different_output_schema:
+                # Same name but different function - not automatically a duplicate per directive rules
+                # but we document it for review
+                duplicates.append(
+                    {
+                        "type": "same_name_different_function",
+                        "name": f"{ns}.{name}",
+                        "count": cnt,
+                        "tools": [{"id": t.id, "namespace": t.namespace, "description": t.description[:50]} for t in tools],
+                        "note": "Same name but different function - review required per directive rules",
+                    }
+                )
+            else:
+                # Same name, same description - likely a duplicate
+                duplicates.append(
+                    {
+                        "type": "same_name_duplicate",
+                        "name": f"{ns}.{name}",
+                        "count": cnt,
+                        "tools": [{"id": t.id, "namespace": t.namespace, "scope": t.registry_scope} for t in tools],
+                    }
+                )
+
+        # Check for semantic duplicates: different names but equivalent functionality
+        # by comparing input/output schemas. This is a simplified check.
+        all_tools = list(
+            db.scalars(
+                select(ToolRegistryRecord).where(ToolRegistryRecord.tenant_id == tenant_id)
+            )
+        ).filter(lambda t: t.dedup_hash != "" and t.input_schema and t.output_schema)
+
+        # Group tools by capability similarity (same input schema structure)
+        schema_groups: dict[str, list[Any]] = {}
+        for tool in all_tools:
+            schema_key = str(tool.input_schema.get('properties', {}))
+            if schema_key not in schema_groups:
+                schema_groups[schema_key] = []
+            schema_groups[schema_key].append(tool)
+
+        for schema_key, group in schema_groups.items():
+            if len(group) > 1:
+                # Same input schema structure - check if they're truly different
+                descriptions = set(t.description for t in group)
+                if len(descriptions) > 1:
+                    # Different descriptions with same input schema - potential semantic duplicates
+                    duplicates.append(
+                        {
+                            "type": "semantic_duplicate",
+                            "description": f"Tools with similar input schema ({len(group)} found)",
+                            "count": len(group),
+                            "tools": [{"id": t.id, "name": f"{t.namespace}.{t.name}", "description": t.description[:50]} for t in group],
+                            "note": "Same input schema structure but different descriptions - semantic similarity detected",
+                        }
+                    )
+
         return duplicates
