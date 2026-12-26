@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.errors import ConflictError, NotFoundError, ValidationFailureError
-from core.types import Principal, TOOL_CATEGORIES, ToolSource, TrustStatus, utc_now
+from core.types import TOOL_CATEGORIES, Principal, ToolSource, utc_now
 from engines.tool_intelligence.common import (
     canonical_capability,
     canonical_json,

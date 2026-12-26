@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.errors import ConflictError, NotFoundError, SecurityViolationError, ValidationFailureError
-from core.types import Principal, utc_now
+from core.types import Principal
 from engines.tool_intelligence.common import iso
 from engines.tool_intelligence.events import event_bus
 from engines.tool_intelligence.verification import CandidateVerifier, serialize_verification
@@ -23,7 +23,13 @@ from engines.tool_storage.engine import UniversalToolStorageEngine
 from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_scope, require_tenant_match
 from registry.service import ToolRegistryService
-from storage.models import SecurityFinding, ToolLifecycleEvent, ToolRegistryRecord, ToolVersion, VerificationRun
+from storage.models import (
+    SecurityFinding,
+    ToolLifecycleEvent,
+    ToolRegistryRecord,
+    ToolVersion,
+    VerificationRun,
+)
 
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$")
 

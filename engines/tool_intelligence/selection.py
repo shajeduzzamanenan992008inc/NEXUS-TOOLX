@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.errors import (
@@ -445,7 +445,6 @@ class SelectionEngine:
             previous_competitor["version"] if previous_competitor else (old_tool_version if switching_version else None)
         )
 
-        latest_run = benchmark if benchmark is not None else (eligibility["verification_run"] if eligibility.get("verification_run") else None)
         explanation_parts = [
             f"Explicit activation of {tool.namespace}.{tool.name} ({tool.id}) version {target.version}.",
         ]

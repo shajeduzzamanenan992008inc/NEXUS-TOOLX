@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 
 from core.config import get_settings
 from core.errors import (
-    ConflictError,
     NotFoundError,
     SecurityViolationError,
     ValidationFailureError,
@@ -126,7 +125,6 @@ class CandidateVerifier:
     ) -> VerificationRun:
         require_scope(principal, "tools:test")
         settings = get_settings()
-        started = time.perf_counter()
         candidate = dict(candidate or {})
         stages: list[dict[str, Any]] = []
         finding_specs: list[dict[str, Any]] = []
@@ -356,7 +354,6 @@ class CandidateVerifier:
         probe_outputs: list[Any] = []
         durations: list[float] = []
         peak_memory = 0.0
-        sandbox_ok = False
         deterministic = True
         tests_ok = False
         passed_cases = 0
@@ -492,7 +489,6 @@ class CandidateVerifier:
                         failed_cases += 1
                         add_finding("medium", "determinism", "repeat_error", f"Repeat run {rep + 2} raised {type(exc).__name__}: {exc}"[:500])
 
-            sandbox_ok = True
             tests_ok = passed_cases > 0 and failed_cases == 0 and deterministic and schema_ok
             add_stage(
                 "sandbox_execution",

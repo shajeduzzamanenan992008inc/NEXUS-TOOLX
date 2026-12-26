@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from core.config import get_settings
 from core.errors import ConflictError, NotFoundError, ValidationFailureError
 from core.types import Principal, RegistryScope, ToolSource, TrustStatus, utc_now
-from engines.tool_intelligence.common import canonical_capability, iso, sha256_text
+from engines.tool_intelligence.common import iso, sha256_text
 from engines.tool_intelligence.events import event_bus
 from engines.tool_storage.common import (
     SOURCE_RESTRICTED_LICENSES,
@@ -30,7 +30,7 @@ from engines.tool_storage.common import (
     source_redistributable,
 )
 from execution.permissions.audit import record_audit
-from execution.permissions.rbac import require_scope, require_tenant_match
+from execution.permissions.rbac import require_scope
 from registry.service import ToolRegistryService
 from storage.models import (
     AgentDelegation,
@@ -687,9 +687,7 @@ class ToolHarvester:
         events: list[HarvestEvent] = []
         if source in {"mcp", "all"}:
             events.extend(self.harvest_mcp(db, principal=principal, connection_name=connection_name))
-        if source == "project":
-            events.extend(self.harvest_project(db, principal=principal, path=path, manifests=manifests, register=register))
-        elif source == "all" and (path or manifests):
+        if source == "project" or source == "all" and (path or manifests):
             events.extend(self.harvest_project(db, principal=principal, path=path, manifests=manifests, register=register))
         if source in {"agent", "all"}:
             events.extend(self.harvest_agent(db, principal=principal, agent_id=agent_id))
