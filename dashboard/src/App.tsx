@@ -12,6 +12,7 @@ import {
   LogOut,
   Network,
   PackagePlus,
+  Radar,
   Search,
   Settings,
   ShieldCheck,
@@ -44,6 +45,7 @@ import {
   SecurityCenterSection,
   VerificationLabSection,
 } from './sections/GovernanceSections';
+import { ToolIntelligenceSection } from './sections/ToolIntelligenceSections';
 
 type SectionId =
   | 'overview'
@@ -56,6 +58,7 @@ type SectionId =
   | 'research'
   | 'tools'
   | 'factory'
+  | 'tool-intelligence'
   | 'import'
   | 'federation'
   | 'reverse-eng'
@@ -76,6 +79,7 @@ const NAV_ITEMS: { id: SectionId; label: string; icon: any }[] = [
   { id: 'research', label: 'Research Center', icon: Search },
   { id: 'tools', label: 'Tool Registry', icon: Wrench },
   { id: 'factory', label: 'AI Tool Factory', icon: Sparkles },
+  { id: 'tool-intelligence', label: 'Tool Intelligence', icon: Radar },
   { id: 'import', label: 'Agent Import Center', icon: PackagePlus },
   { id: 'federation', label: 'MCP Federation Hub', icon: Network },
   { id: 'reverse-eng', label: 'Reverse Engineering Lab', icon: Binary },
@@ -242,6 +246,7 @@ export default function App() {
           {active === 'research' && <ResearchSection />}
           {active === 'tools' && <ToolRegistrySection />}
           {active === 'factory' && <ToolFactorySection />}
+          {active === 'tool-intelligence' && <ToolIntelligenceSection />}
           {active === 'import' && <AgentImportSection />}
           {active === 'federation' && <FederationSection />}
           {active === 'reverse-eng' && <ReverseEngineeringSection />}

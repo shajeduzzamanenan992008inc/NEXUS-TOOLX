@@ -1,9 +1,11 @@
-"""Persistent background job processor with retry bounds and error recovery."""
+"""Persistent background job processor with retry bounds and graceful shutdown."""
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import time
+import signal
+import threading
 from typing import Any
 
 from sqlalchemy import select
@@ -83,18 +85,52 @@ def process_one_job() -> dict[str, Any] | None:
         return {"id": job.id, "job_type": job.job_type, "status": job.status, "attempts": job.attempts, "result": job.result, "error": job.error_message}
 
 
-def run_worker_loop(poll_seconds: float = 2.0) -> None:
+def run_worker_loop(
+    poll_seconds: float = 2.0,
+    *,
+    stop_event: threading.Event | None = None,
+    max_iterations: int | None = None,
+) -> None:
+    """Process queued jobs until SIGTERM/SIGINT, stop_event, or max_iterations.
+
+    SIGTERM/SIGINT set a stop flag; the current job completes, then the loop exits
+    cleanly (graceful shutdown for container orchestration).
+    """
+    stop = stop_event or threading.Event()
+    previous_handlers: dict[int, Any] = {}
+    is_main = threading.current_thread() is threading.main_thread()
+
+    def _request_stop(signum: int, _frame: Any) -> None:
+        logger.info("Shutdown signal received; worker will stop after the current job.", extra={"structured": {"signal": signum}})
+        stop.set()
+
+    if is_main:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(ValueError, OSError):
+                previous_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _request_stop)
+
     logger.info("NEXUS TOOLX background worker started.")
-    while True:
-        try:
-            res = process_one_job()
-            if res is None:
-                time.sleep(poll_seconds)
-            else:
-                logger.info("Processed job", extra={"structured": res})
-        except KeyboardInterrupt:
-            logger.info("NEXUS TOOLX background worker stopped.")
-            break
-        except Exception:
-            logger.exception("Worker loop encountered an unexpected error.")
-            time.sleep(poll_seconds)
+    iterations = 0
+    try:
+        while not stop.is_set():
+            try:
+                res = process_one_job()
+                if res is None:
+                    stop.wait(poll_seconds)
+                else:
+                    logger.info("Processed job", extra={"structured": res})
+            except KeyboardInterrupt:
+                stop.set()
+            except Exception:
+                logger.exception("Worker loop encountered an unexpected error.")
+                stop.wait(poll_seconds)
+            iterations += 1
+            if max_iterations is not None and iterations >= max_iterations:
+                break
+    finally:
+        if is_main:
+            for sig, handler in previous_handlers.items():
+                with contextlib.suppress(ValueError, OSError):
+                    signal.signal(sig, handler)
+        logger.info("NEXUS TOOLX background worker stopped.", extra={"structured": {"processed_iterations": iterations}})

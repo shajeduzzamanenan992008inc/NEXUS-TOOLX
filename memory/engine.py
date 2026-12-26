@@ -245,6 +245,10 @@ class PersistentMemoryEngine:
         for rec in active:
             sim = cosine_similarity(q_vec, rec.embedding_json or [])
             lexical_bonus = 0.35 if q_low in rec.title.lower() or q_low in rec.content.lower() else 0.0
+            # Do not return unrelated records just because they exist: a non-empty
+            # query requires at least one real lexical/embedding signal.
+            if sim <= 0.0 and lexical_bonus == 0.0:
+                continue
             score = round(sim + lexical_bonus + rec.confidence * 0.1, 4)
             scored.append((score, rec))
         scored.sort(key=lambda pair: pair[0], reverse=True)

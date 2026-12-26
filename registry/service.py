@@ -55,6 +55,12 @@ class ToolRegistryService:
         license_spdx: str = "UNLICENSED",
         origin_ref: str = "",
         trust_status: TrustStatus = TrustStatus.UNTRUSTED,
+        canonical_id: str | None = None,
+        source_repository: str = "",
+        source_mcp_server: str = "",
+        original_tool_id: str = "",
+        runtime_requirements: dict[str, Any] | None = None,
+        source_revision: str = "",
     ) -> ToolRegistryRecord:
         require_scope(principal, "tools:create")
         if category not in TOOL_CATEGORIES:
@@ -98,8 +104,16 @@ class ToolRegistryService:
             test_status="pending",
             input_schema=in_schema,
             output_schema=out_schema,
+            compatibility={"origin_ref": origin_ref} if origin_ref else {},
             tags=tags or [],
             dedup_hash=dedup,
+            canonical_id=(canonical_id or f"{namespace}.{name}")[:320],
+            source_repository=source_repository,
+            source_mcp_server=source_mcp_server,
+            original_tool_id=original_tool_id,
+            runtime_requirements=runtime_requirements or {},
+            execution_status="enabled" if trust_status == TrustStatus.APPROVED else "not_verified",
+            lifecycle_status="active",
         )
         db.add(tool)
         db.flush()
@@ -114,6 +128,15 @@ class ToolRegistryService:
                 code_hash=code_hash,
                 input_schema=in_schema,
                 output_schema=out_schema,
+                source_revision=source_revision,
+                integrity_hash=code_hash,
+                manifest={
+                    "canonical_id": canonical_id or f"{namespace}.{name}",
+                    "namespace": namespace,
+                    "name": name,
+                    "version": version,
+                    "source_type": source.value,
+                },
                 is_active=True,
                 created_by=principal.actor_id,
             )
@@ -175,6 +198,11 @@ class ToolRegistryService:
         source_code: str | None = None,
         input_schema: dict[str, Any] | None = None,
         output_schema: dict[str, Any] | None = None,
+        source_revision: str = "",
+        manifest: dict[str, Any] | None = None,
+        dependencies: list[dict[str, Any]] | None = None,
+        compatibility: dict[str, Any] | None = None,
+        integrity_hash: str = "",
     ) -> ToolVersion:
         require_scope(principal, "tools:create")
         tool = db.get(ToolRegistryRecord, tool_id)
@@ -197,6 +225,11 @@ class ToolRegistryService:
             code_hash=code_hash,
             input_schema=in_s,
             output_schema=out_s,
+            source_revision=source_revision,
+            manifest=manifest or {},
+            dependencies=dependencies or [],
+            compatibility=compatibility or {},
+            integrity_hash=integrity_hash or code_hash,
             is_active=True,
             created_by=principal.actor_id,
         )

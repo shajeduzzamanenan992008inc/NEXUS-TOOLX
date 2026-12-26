@@ -194,6 +194,18 @@ export function FederationSection() {
     } catch (e: any) { setError(e.message); }
   };
 
+  const healthCheck = async (id: string) => {
+    setError('');
+    try {
+      const res = await apiRequest(`/federation/connections/${id}/health`, { method: 'POST' });
+      setOut(res);
+      await load();
+    } catch (e: any) { setError(e.message); }
+  };
+
+  const healthClass = (status: string) =>
+    status === 'healthy' ? 'ok' : status === 'registered' || status === 'unknown' ? 'warn' : status === 'revoked' || status === 'unreachable' ? 'bad' : 'info';
+
   return (
     <div className="grid-2">
       <div className="card">
@@ -216,8 +228,13 @@ export function FederationSection() {
                 <tr key={c.id}>
                   <td><strong>{c.name}</strong><div className="muted">{c.endpoint}</div></td>
                   <td>{c.transport}</td>
-                  <td><span className="badge info">{c.health_status}</span></td>
-                  <td><button className="btn" onClick={() => discover(c.id)}>Discover</button></td>
+                  <td><span className={`badge ${healthClass(c.health_status)}`}>{c.health_status}</span></td>
+                  <td>
+                    <div className="row">
+                      <button className="btn" onClick={() => discover(c.id)}>Discover</button>
+                      <button className="btn" onClick={() => healthCheck(c.id)}>Health Check</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

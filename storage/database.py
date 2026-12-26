@@ -22,6 +22,21 @@ _session_factory: sessionmaker[Session] | None = None
 _current_url: str = ""
 
 
+def normalize_database_url(database_url: str) -> str:
+    """Normalize provider URLs to the installed psycopg 3 driver.
+
+    Render/Railway/Heroku style URLs use ``postgres://`` or ``postgresql://`` which
+    SQLAlchemy would route to the uninstalled psycopg2 driver. This maps them to
+    ``postgresql+psycopg://`` while preserving explicit driver choices.
+    """
+    url = database_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url.removeprefix("postgres://")
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url.removeprefix("postgresql://")
+    return url
+
+
 def _ensure_sqlite_parent(database_url: str) -> None:
     if database_url.startswith("sqlite:///") and ":memory:" not in database_url:
         raw_path = database_url.removeprefix("sqlite:///")
@@ -31,7 +46,7 @@ def _ensure_sqlite_parent(database_url: str) -> None:
 
 
 def create_db_engine(database_url: str | None = None) -> Engine:
-    url = database_url or get_settings().database_url
+    url = normalize_database_url(database_url or get_settings().database_url)
     _ensure_sqlite_parent(url)
     kwargs: dict[str, Any] = {"future": True, "pool_pre_ping": True}
     if url.startswith("sqlite"):
@@ -49,6 +64,7 @@ def create_db_engine(database_url: str | None = None) -> Engine:
             cursor.execute("PRAGMA foreign_keys=ON;")
             cursor.execute("PRAGMA journal_mode=WAL;")
             cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=5000;")
             cursor.close()
 
     return engine
@@ -56,7 +72,7 @@ def create_db_engine(database_url: str | None = None) -> Engine:
 
 def get_engine(database_url: str | None = None) -> Engine:
     global _engine, _session_factory, _current_url
-    target = database_url or get_settings().database_url
+    target = normalize_database_url(database_url or get_settings().database_url)
     if _engine is None or _current_url != target:
         if _engine is not None:
             _engine.dispose()

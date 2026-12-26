@@ -26,7 +26,6 @@ import time
 from contextlib import suppress
 from typing import Any
 
-import anyio
 import httpx
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -38,18 +37,20 @@ from storage.models import McpConnection
 
 
 class _PoolEntry:
-    __slots__ = ("session", "transport", "opened_at", "stdio_ctx", "http_ctx", "http_client")
+    __slots__ = ("session", "session_ctx", "transport", "opened_at", "stdio_ctx", "http_ctx", "http_client")
 
     def __init__(
         self,
         session: ClientSession,
         transport: str,
         *,
+        session_ctx: Any = None,
         stdio_ctx: Any = None,
         http_ctx: Any = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.session = session
+        self.session_ctx = session_ctx
         self.transport = transport
         self.opened_at = time.time()
         self.stdio_ctx = stdio_ctx
@@ -59,16 +60,20 @@ class _PoolEntry:
     async def teardown(self) -> None:
         # Deliberate swallows: teardown runs on the error path and on shutdown; a
         # failing close here must never mask the real error or block process exit.
-        with suppress(Exception):
-            await self.session.close()
+        # Context managers must be exited in the task that entered them, so exit
+        # directly (no wait_for wrapper that would move the cancel scope to a new task).
+        if self.session_ctx is not None:
+            with suppress(Exception):
+                await self.session_ctx.__aexit__(None, None, None)
+        else:
+            with suppress(Exception):
+                await self.session.close()
         if self.http_ctx is not None:
             with suppress(Exception):
-                await anyio.wait_for(self.http_ctx.aclose(), timeout=5.0)
+                await self.http_ctx.__aexit__(None, None, None)
         if self.stdio_ctx is not None:
             with suppress(Exception):
-                await anyio.wait_for(self.stdio_ctx.aclose(), timeout=5.0)
-            with suppress(Exception):
-                self.stdio_ctx.close()
+                await self.stdio_ctx.__aexit__(None, None, None)
         if self.http_client is not None:
             await self.http_client.aclose()
 
@@ -91,10 +96,15 @@ class McpSessionPool:
     @staticmethod
     def _stdio_params(conn: McpConnection) -> StdioServerParameters:
         meta = conn.metadata_json or {}
+        raw_env = meta.get("env") or {}
+        if meta.get("env_encrypted"):
+            env = {str(k): decrypt_secret(str(v)) for k, v in raw_env.items()}
+        else:
+            env = {str(k): str(v) for k, v in raw_env.items()}
         return StdioServerParameters(
             command=conn.endpoint,
             args=list(meta.get("args", [])),
-            env={str(k): str(v) for k, v in (meta.get("env") or {}).items()},
+            env=env or None,
         )
 
     @staticmethod
@@ -109,18 +119,37 @@ class McpSessionPool:
         if conn.transport == "stdio":
             params = self._stdio_params(conn)
             ctx = stdio_client(params)
-            async_read, async_write = await anext(ctx)  # enter the context
-            session = ClientSession(async_read, async_write)
-            await session.initialize()
-            return _PoolEntry(session, "stdio", stdio_ctx=ctx)
+            async_read, async_write = await ctx.__aenter__()
+            session_ctx = ClientSession(async_read, async_write)
+            try:
+                session = await session_ctx.__aenter__()
+                await session.initialize()
+            except Exception:
+                with suppress(Exception):
+                    await session_ctx.__aexit__(None, None, None)
+                with suppress(Exception):
+                    await ctx.__aexit__(None, None, None)
+                raise
+            return _PoolEntry(session, "stdio", session_ctx=session_ctx, stdio_ctx=ctx)
 
         if conn.transport == "streamable-http":
             http = httpx.AsyncClient(headers=self._http_headers(conn), timeout=conn.timeout_seconds)
             ctx = streamable_http_client(conn.endpoint, http_client=http)
-            read, write, _ = await anext(ctx)  # enter the context
-            session = ClientSession(read, write)
-            await session.initialize()
-            return _PoolEntry(session, "streamable-http", http_ctx=ctx, http_client=http)
+            streams = await ctx.__aenter__()
+            read, write = streams[0], streams[1]
+            session_ctx = ClientSession(read, write)
+            try:
+                session = await session_ctx.__aenter__()
+                await session.initialize()
+            except Exception:
+                with suppress(Exception):
+                    await session_ctx.__aexit__(None, None, None)
+                with suppress(Exception):
+                    await ctx.__aexit__(None, None, None)
+                with suppress(Exception):
+                    await http.aclose()
+                raise
+            return _PoolEntry(session, "streamable-http", session_ctx=session_ctx, http_ctx=ctx, http_client=http)
 
         raise ExternalProviderError(f"Unsupported transport '{conn.transport}' for pooled connection.")
 

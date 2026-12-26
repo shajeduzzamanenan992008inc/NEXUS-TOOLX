@@ -233,6 +233,15 @@ class ToolRegistryRecord(Base):
     error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     dedup_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    # Permanent portable identity and provenance. The UUID primary key never changes.
+    canonical_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    source_repository: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_mcp_server: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    original_tool_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    runtime_requirements: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    execution_status: Mapped[str] = mapped_column(String(32), default="enabled", nullable=False)
+    lifecycle_status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
+    deprecated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -250,6 +259,11 @@ class ToolVersion(Base):
     code_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     output_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    source_revision: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    dependencies: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    compatibility: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    integrity_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_by: Mapped[str] = mapped_column(String(160), default="system", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -345,6 +359,93 @@ class ToolImport(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     validation_report: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     payload_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ToolCollection(Base):
+    __tablename__ = "tool_collections"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_tool_collection_tenant_name"),
+        Index("ix_tool_collections_tenant", "tenant_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    filter_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="system", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ToolCollectionMember(Base):
+    __tablename__ = "tool_collection_members"
+    __table_args__ = (UniqueConstraint("collection_id", "tool_id", name="uq_tool_collection_member"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    collection_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_collections.id", ondelete="CASCADE"), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    added_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ToolOperation(Base):
+    __tablename__ = "tool_operations"
+    __table_args__ = (Index("ix_tool_operations_tenant_created", "tenant_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    operation_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="running", nullable=False)
+    source: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cancellable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ToolBackup(Base):
+    __tablename__ = "tool_backups"
+    __table_args__ = (Index("ix_tool_backups_tenant_created", "tenant_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    backup_type: Mapped[str] = mapped_column(String(24), default="registry", nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tool_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class GitHubConnection(Base):
+    __tablename__ = "github_connections"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_github_connection_tenant_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    repository: Mapped[str] = mapped_column(String(240), nullable=False)
+    branch: Mapped[str] = mapped_column(String(160), default="main", nullable=False)
+    storage_dir: Mapped[str] = mapped_column(String(160), default="tools", nullable=False)
+    credential_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -610,3 +711,306 @@ class EvaluationRun(Base):
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     comparison: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Mission 27 — Autonomous Tool Intelligence records (extend the existing
+# registry; never a parallel tool registry).
+# ---------------------------------------------------------------------------
+
+
+class GenerationTask(Base):
+    __tablename__ = "tool_generation_tasks"
+    __table_args__ = (Index("ix_tool_gen_tasks_tenant_status", "tenant_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    capability: Mapped[str] = mapped_column(String(200), nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="custom_ai_tools", nullable=False)
+    namespace: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    output_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="requested", nullable=False)
+    attempts_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    delegation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    result_tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class GenerationAttempt(Base):
+    __tablename__ = "tool_generation_attempts"
+    __table_args__ = (Index("ix_tool_gen_attempts_task", "task_id", "attempt_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_generation_tasks.id", ondelete="CASCADE"), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    strategy: Mapped[str] = mapped_column(String(64), default="spec_template", nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    decisions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    source_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    test_cases: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    unit_tests: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    validation: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    failure_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class AgentDelegation(Base):
+    __tablename__ = "agent_delegations"
+    __table_args__ = (Index("ix_agent_delegations_tenant_status", "tenant_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    task_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_generation_tasks.id", ondelete="SET NULL"), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    protocol: Mapped[str] = mapped_column(String(64), default="NEXUS_TOOL_DELEGATION_V1", nullable=False)
+    capability: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    response_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    submission_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    verification_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    result_tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class VerificationRun(Base):
+    __tablename__ = "tool_verification_runs"
+    __table_args__ = (Index("ix_tool_verif_tenant_status", "tenant_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    subject_id: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    delegation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="running", nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    eligible_for_registration: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approval_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(24), default="low", nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    stages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    security_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    latency: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    candidate_manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    source_code_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    report: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SecurityFinding(Base):
+    __tablename__ = "tool_security_findings"
+    __table_args__ = (Index("ix_tool_sec_find_tenant", "tenant_id", "severity"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    verification_run_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_verification_runs.id", ondelete="SET NULL"), nullable=True)
+    tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    severity: Mapped[str] = mapped_column(String(24), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    rule: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    blocking: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class BenchmarkRun(Base):
+    __tablename__ = "tool_benchmark_runs"
+    __table_args__ = (Index("ix_tool_bench_tenant_canonical", "tenant_id", "canonical_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    canonical_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    suite_name: Mapped[str] = mapped_column(String(120), default="benchmark_suite", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="running", nullable=False)
+    test_cases: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    runs: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    weights: Mapped[dict[str, float]] = mapped_column(JSON, default=dict, nullable=False)
+    tool_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    winner_tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    recommendation: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BenchmarkMeasurement(Base):
+    __tablename__ = "tool_benchmark_measurements"
+    __table_args__ = (Index("ix_tool_bench_meas_run", "benchmark_run_id", "tool_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    benchmark_run_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_benchmark_runs.id", ondelete="CASCADE"), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    version: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    metric: Mapped[str] = mapped_column(String(80), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class DuplicateRelationship(Base):
+    __tablename__ = "tool_duplicate_relationships"
+    __table_args__ = (Index("ix_tool_dup_tenant", "tenant_id", "classification"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    tool_a_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    tool_b_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    classification: Mapped[str] = mapped_column(String(48), nullable=False)
+    similarity_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    thresholds: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SelectionDecision(Base):
+    __tablename__ = "tool_selection_decisions"
+    __table_args__ = (Index("ix_tool_selection_tenant", "tenant_id", "canonical_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    canonical_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    benchmark_run_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_benchmark_runs.id", ondelete="SET NULL"), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(48), nullable=False)
+    selected_tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    selected_version: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    previous_tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    previous_version: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    manual_override: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    decided_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ActivationHistory(Base):
+    __tablename__ = "tool_activation_history"
+    __table_args__ = (Index("ix_tool_activation_tenant_tool", "tenant_id", "tool_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    canonical_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    version: Mapped[str] = mapped_column(String(48), nullable=False)
+    action: Mapped[str] = mapped_column(String(24), default="activate", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="completed", nullable=False)
+    previous_tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    previous_version: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    active_sessions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    activated_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class RollbackHistory(Base):
+    __tablename__ = "tool_rollback_history"
+    __table_args__ = (Index("ix_tool_rollback_tenant_tool", "tenant_id", "tool_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    from_version: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    to_version: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    restored_tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="completed", nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    rolled_back_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ToolLifecycleEvent(Base):
+    __tablename__ = "tool_lifecycle_events"
+    __table_args__ = (Index("ix_tool_lifecycle_tenant_tool", "tenant_id", "tool_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    from_state: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    to_state: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class HarvestEvent(Base):
+    __tablename__ = "tool_harvest_events"
+    __table_args__ = (Index("ix_tool_harvest_tenant_tool", "tenant_id", "tool_id"), Index("ix_tool_harvest_tenant_source", "tenant_id", "source_type"))
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_identity: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    tool_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("tool_registry.id", ondelete="SET NULL"), nullable=True)
+    canonical_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    original_tool_id: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    publisher: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    owner: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    license_spdx: Mapped[str] = mapped_column(String(80), default="UNLICENSED", nullable=False)
+    source_code_available: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source_code_sha256: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    redistribution_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    remote_only: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    capture_policy: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    capture_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+
+
+class PlatformEvent(Base):
+    __tablename__ = "platform_events"
+    __table_args__ = (
+        Index("ix_platform_events_tenant_status", "tenant_id", "status"),
+        Index("ix_platform_events_type", "event_type"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    aggregate_type: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    aggregate_id: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

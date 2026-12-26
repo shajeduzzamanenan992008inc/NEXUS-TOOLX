@@ -61,6 +61,8 @@ def cli(argv: list[str] | None = None) -> int:
 
     mcp_p = sub.add_parser("mcp", help="Run the official MCP Python SDK v2 server")
     mcp_p.add_argument("--transport", choices=["stdio", "streamable-http"], default=settings.mcp_transport)
+    mcp_p.add_argument("--host", default=settings.mcp_host)
+    mcp_p.add_argument("--port", type=int, default=settings.mcp_port)
 
     sub.add_parser("worker", help="Run the background job worker loop")
     sub.add_parser("init-db", help="Initialize database schema and seed verified native tools/providers")
@@ -81,7 +83,7 @@ def cli(argv: list[str] | None = None) -> int:
         uvicorn.run("api.app:app", host=args.host, port=args.port, reload=args.reload)
         return 0
     if args.command == "mcp":
-        run_mcp_server(args.transport)
+        run_mcp_server(args.transport, host=args.host, port=args.port)
         return 0
     if args.command == "worker":
         _cmd_init_db()

@@ -122,6 +122,28 @@ class SecureExecutionEngine:
             if handler is not None and tool.source == "native":
                 output_payload = handler(params, principal, db)
                 sandbox_mode = "native_trusted"
+            elif tool.source == "external_mcp":
+                from engines.federation.bridge import call_external_mcp_tool
+                from storage.models import ToolProvenance
+
+                origin_ref = (tool.compatibility or {}).get("origin_ref") or ""
+                if not origin_ref:
+                    provenance = db.scalar(
+                        select(ToolProvenance)
+                        .where(ToolProvenance.tool_id == tool.id)
+                        .order_by(ToolProvenance.created_at.desc())
+                        .limit(1)
+                    )
+                    origin_ref = provenance.origin_ref if provenance else ""
+                output_payload = call_external_mcp_tool(
+                    db,
+                    tenant_id=principal.tenant_id,
+                    origin_ref=origin_ref,
+                    tool_name=tool.name,
+                    arguments=params,
+                    timeout_seconds=timeout_seconds,
+                )
+                sandbox_mode = "external_mcp"
             else:
                 ver = db.scalar(
                     select(ToolVersion)

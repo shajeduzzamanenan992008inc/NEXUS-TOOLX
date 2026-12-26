@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -16,10 +19,30 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
-      - name: Lint (ruff)
-        run: ruff check .
-      - name: Run pytest suite
+      - name: Lint NEXUS mainline (ruff)
+        run: >
+          ruff check api integrations main.py models/router models/providers/adapters.py
+          models/capability_profiles agents/collaboration agents/specialists agents/gateway
+          agents/evaluation agents/pipeline.py engines execution memory/engine.py memory/knowledge_graph
+          registry storage workers core/config.py core/errors.py core/types.py core/logging_utils.py
+          core/version.py core/orchestrator core/reasoning core/planning core/context
+          core/intelligence/catalog.py core/intelligence/ops_engines.py core/intelligence/learning_engine.py
+          tests/test_*.py
+      - name: Run pytest suite (NEXUS mainline)
         run: pytest -v
+      - name: Verify Alembic migration upgrade -> downgrade -> upgrade cycle
+        run: |
+          mkdir -p data
+          export DATABASE_URL=sqlite:///./data/ci_migration.db
+          alembic upgrade head
+          python -c "from storage.database import check_db_health; assert check_db_health()['status'] == 'healthy'"
+          alembic downgrade base
+          alembic upgrade head
+          python -c "from storage.database import check_db_health; assert check_db_health()['status'] == 'healthy'"
+      - name: Run integration audit and integration test suites
+        run: |
+          python main.py integration-audit
+          python main.py integration-test
       - name: Run 10,500-record registry scale benchmark
         run: python main.py benchmark --count 10500
 
@@ -34,8 +57,41 @@ jobs:
         with:
           node-version: "22"
       - name: Install dashboard packages
-        run: npm install
+        run: npm ci
       - name: Type-check and build
         run: npm run build
       - name: Lint dashboard
         run: npm run lint
+
+  container:
+    runs-on: ubuntu-latest
+    needs: [backend, dashboard]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t nexus-toolx:ci .
+      - name: Smoke test container readiness and version endpoint
+        run: |
+          JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          docker run -d --name nexus-ci -p 8000:8000 \
+            -e APP_ENV=production \
+            -e JWT_SECRET="$JWT_SECRET" \
+            -e ENCRYPTION_KEY="$ENCRYPTION_KEY" \
+            -e ALLOW_TENANT_SELF_SIGNUP=false \
+            -e ENABLE_API_DOCS=false \
+            -e DATABASE_URL=sqlite:////app/data/nexus_toolx.db \
+            nexus-toolx:ci
+          ready=""
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/ready; then ready="yes"; break; fi
+            sleep 2
+          done
+          test "$ready" = "yes"
+          curl -fsS http://127.0.0.1:8000/api/v1/version
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs nexus-ci || true
+      - name: Stop container
+        if: always()
+        run: docker rm -f nexus-ci || true

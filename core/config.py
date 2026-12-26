@@ -34,7 +34,15 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
     encryption_key: str = ""
+    # Previous Encryption Key enables key rotation: new secrets encrypt with the current
+    # key; existing ciphertext decrypts with the current key first, then this previous key.
+    encryption_key_previous: str = ""
     default_autonomy_level: str = "L2"
+
+    # When false (required in production), public registration cannot create new tenants.
+    allow_tenant_self_signup: bool = True
+    # When false, /docs, /redoc and /openapi.json are disabled.
+    enable_api_docs: bool = True
 
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
@@ -47,6 +55,49 @@ class Settings(BaseSettings):
     sandbox_cpu_seconds: int = 10
     sandbox_allow_network: bool = False
     sandbox_work_dir: str = "./data/sandbox"
+    backup_dir: str = "./backups"
+
+    # Portable tool storage and import/export limits.
+    tool_storage_dir: str = "./data/tool_storage"
+    tool_max_upload_bytes: int = 25 * 1024 * 1024
+    tool_max_zip_entries: int = 2000
+    tool_max_uncompressed_bytes: int = 50 * 1024 * 1024
+    tool_max_export_tools: int = 5000
+    tool_max_export_bytes: int = 60 * 1024 * 1024
+
+    # Autonomous tool intelligence (Mission 27) policies and limits.
+    tool_generation_max_attempts: int = 3
+    tool_generation_timeout_seconds: float = 30.0
+    tool_generation_max_code_bytes: int = 200_000
+    tool_verification_timeout_seconds: float = 15.0
+    tool_verification_memory_mb: int = 256
+    tool_verification_max_dependencies: int = 20
+    tool_verification_latency_runs: int = 2
+    tool_allow_external_dependencies: bool = False
+    tool_require_approval_for_high_risk: bool = True
+    tool_generation_auto_delegate: bool = True
+    # Mission 27 policy: generated/delegated tools are NEVER auto-activated.
+    # Activation is always an explicit admin/operator decision (and rollback is explicit).
+    tool_generation_auto_activate: bool = False
+    tool_benchmark_default_runs: int = 3
+    tool_benchmark_max_runs: int = 10
+    tool_benchmark_min_reliability: float = 0.85
+    tool_benchmark_noise_tolerance: float = 0.02
+    tool_benchmark_weights: str = "reliability=0.40,performance=0.25,code_quality=0.15,resource_efficiency=0.10,maintainability=0.10"
+    tool_dedup_exact_threshold: float = 0.99
+    tool_dedup_equivalent_threshold: float = 0.80
+    tool_dedup_similar_threshold: float = 0.60
+    tool_dedup_related_threshold: float = 0.35
+    tool_dedup_schema_threshold: float = 0.80
+    tool_dedup_behavior_threshold: float = 0.90
+    tool_harvest_default_enabled: bool = True
+    tool_harvest_allow_external_source_copy: bool = False
+    tool_intelligence_rate_limit_per_minute: int = 240
+
+    # GitHub App/user-token integration. Tokens can also be stored encrypted per
+    # connection. No GitHub password is ever accepted or stored.
+    github_api_base_url: str = "https://api.github.com"
+    github_token: str = ""
 
     max_agent_depth: int = 4
     max_agent_iterations: int = 12
@@ -63,6 +114,8 @@ class Settings(BaseSettings):
 
     mcp_transport: str = "stdio"
     mcp_server_name: str = "nexus-toolx"
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8765
     mcp_streamable_path: str = "/mcp"
 
     otel_service_name: str = "nexus-toolx"
@@ -91,18 +144,39 @@ class Settings(BaseSettings):
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def production_config_errors(self) -> list[str]:
+        """Return blocking configuration errors for APP_ENV=production.
+
+        These errors are enforced at API startup; they are never warnings only.
+        """
+        if not self.is_production:
+            return []
+        errors: list[str] = []
+        if "jwt_secret" not in self.model_fields_set or len(self.jwt_secret) < 32 or "CHANGE_ME" in self.jwt_secret:
+            errors.append("JWT_SECRET must be explicitly set to a strong random secret (>=32 chars) in production.")
+        if not self.encryption_key or "CHANGE_ME" in self.encryption_key or len(self.encryption_key) < 32:
+            errors.append("ENCRYPTION_KEY must be explicitly set to a strong secret (>=32 chars) in production.")
+        if self.app_debug:
+            errors.append("APP_DEBUG must be false in production.")
+        if "*" in self.cors_origin_list:
+            errors.append("CORS_ORIGINS must list explicit origins (wildcard '*' is unsafe with credentials).")
+        if self.sandbox_allow_network:
+            errors.append("SANDBOX_ALLOW_NETWORK must be false in production.")
+        if self.allow_tenant_self_signup:
+            errors.append("ALLOW_TENANT_SELF_SIGNUP must be false in production (use bootstrap admin or invites).")
+        if self.enable_api_docs:
+            errors.append("ENABLE_API_DOCS must be false in production unless explicitly approved.")
+        return errors
+
     def validate_production_safety(self) -> list[str]:
-        """Return security warnings when critical production settings are weak."""
+        """Return security warnings when production settings are weak or non-ideal."""
         warnings: list[str] = []
         if self.is_production:
-            if len(self.jwt_secret) < 32 or "CHANGE_ME" in self.jwt_secret:
-                warnings.append("JWT_SECRET must be a strong random secret (>=32 chars) in production.")
+            warnings.extend(self.production_config_errors())
             if self.database_url.startswith("sqlite"):
                 warnings.append("PostgreSQL is strongly recommended for production instead of SQLite.")
-            if not self.encryption_key or "CHANGE_ME" in self.encryption_key:
-                warnings.append("ENCRYPTION_KEY should be set in production for credential isolation.")
-            if self.sandbox_allow_network:
-                warnings.append("SANDBOX_ALLOW_NETWORK is enabled in production.")
+            if not self.redis_url:
+                warnings.append("REDIS_URL is not set; cache and rate-limited paths use the process-local memory backend.")
         return warnings
 
 

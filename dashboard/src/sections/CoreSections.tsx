@@ -4,27 +4,68 @@ import { apiRequest, MEMORY_CATEGORIES } from '../api';
 export function OverviewSection() {
   const [data, setData] = useState<any>(null);
   const [engines, setEngines] = useState<any[]>([]);
+  const [diag, setDiag] = useState<any>(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    Promise.all([apiRequest('/overview'), apiRequest('/engines')])
-      .then(([ov, eng]) => {
+  const load = () => {
+    setLoading(true);
+    setError('');
+    Promise.all([apiRequest('/overview'), apiRequest('/engines'), apiRequest('/diagnostics')])
+      .then(([ov, eng, d]) => {
         setData(ov);
         setEngines(eng.items || []);
+        setDiag(d);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) return <div className="card muted">Loading live workspace telemetry...</div>;
 
+  const overall = diag?.overall || 'unknown';
+  const statusClass = (status: string) =>
+    status === 'healthy' || status === 'loaded'
+      ? 'ok'
+      : status === 'degraded' || status === 'not_tested' || status === 'deterministic_fallback'
+        ? 'warn'
+        : status === 'unconfigured' || status === 'unknown'
+          ? 'info'
+          : 'bad';
+  const componentLabels: Record<string, string> = {
+    database: 'Database',
+    cache: 'Cache',
+    mcp_server_builtin: 'NEXUS MCP Server',
+    mcp_external_connections: 'External MCP Connections',
+    ai_providers: 'AI Providers',
+    tools: 'Tool Execution Runtime',
+    agents: 'Agent Runtime',
+    workflows: 'Workflows',
+    background_jobs: 'Background Jobs',
+    security: 'Security Controls',
+  };
+
   return (
     <div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+        <span className="muted">Live runtime status from /api/v1/diagnostics</span>
+        <button className="btn" onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh Status'}</button>
+      </div>
       <div className="grid-4">
         <div className="card">
           <div className="muted">Intelligence Engines</div>
           <div className="metric-value">{data.engines_count}</div>
-          <span className="badge ok">All Active</span>
+          <span className={`badge ${statusClass(overall)}`}>
+            {diag ? `Runtime ${overall}` : 'Status unknown'}
+          </span>
+          <div className="muted" style={{ marginTop: 4 }}>
+            {engines.filter((e) => e.runtime_status === 'loaded').length}/{engines.length} modules loaded
+          </div>
         </div>
         <div className="card">
           <div className="muted">Registered Tools (Live)</div>
@@ -50,6 +91,41 @@ export function OverviewSection() {
         </div>
       </div>
 
+      {diag && (
+        <div className="card">
+          <h3>System Diagnostics (real checks)</h3>
+          <div className="grid-2">
+            {Object.entries(diag.components || {}).filter(([key]) => componentLabels[key]).map(([key, value]: any) => (
+              <div key={key} className="card" style={{ margin: 0, padding: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <strong>{componentLabels[key]}</strong>
+                  <span className={`badge ${statusClass(value.status)}`}>{value.status}</span>
+                </div>
+                {key === 'mcp_server_builtin' && (
+                  <div className="muted">{value.tools_count} tools · {value.resources_count} resources</div>
+                )}
+                {key === 'ai_providers' && (
+                  <div className="muted">{value.live_models} verified healthy · {value.providers?.length || 0} configured profiles</div>
+                )}
+                {key === 'tools' && (
+                  <div className="muted">{value.executable} executable / {value.total_visible} visible</div>
+                )}
+                {key === 'database' && <div className="muted">dialect: {value.dialect}</div>}
+                {key === 'cache' && <div className="muted">backend: {value.backend}</div>}
+              </div>
+            ))}
+          </div>
+          {diag.warnings?.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div className="muted">Warnings (honest limitations)</div>
+              <ul className="muted">
+                {diag.warnings.map((w: string) => <li key={w}>{w}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="card">
         <h3>30 Intelligence Engines</h3>
         <div className="table-wrap">
@@ -59,7 +135,7 @@ export function OverviewSection() {
                 <th>#</th>
                 <th>Engine</th>
                 <th>Layer</th>
-                <th>Status</th>
+                <th>Runtime Status</th>
                 <th>Module</th>
               </tr>
             </thead>
@@ -72,7 +148,10 @@ export function OverviewSection() {
                     <div className="muted">{e.description}</div>
                   </td>
                   <td><span className="badge info">{e.layer}</span></td>
-                  <td><span className="badge ok">{e.status}</span></td>
+                  <td>
+                    <span className={`badge ${statusClass(e.runtime_status)}`}>{e.runtime_status}</span>
+                    {e.declared_status && <div className="muted">declared: {e.declared_status}</div>}
+                  </td>
                   <td><code>{e.module_path}</code></td>
                 </tr>
               ))}
@@ -211,11 +290,35 @@ export function ModelCenterSection() {
   const [prompt, setPrompt] = useState('Analyze database indexing trade-offs for pgvector');
   const [invoke, setInvoke] = useState(false);
   const [routeOut, setRouteOut] = useState<any>(null);
+  const [healthOut, setHealthOut] = useState<Record<string, any>>({});
+  const [discovered, setDiscovered] = useState<Record<string, any>>({});
   const [error, setError] = useState('');
 
+  const load = () => apiRequest('/models').then(setData).catch((e) => setError(e.message));
   useEffect(() => {
-    apiRequest('/models').then(setData).catch((e) => setError(e.message));
+    load();
   }, []);
+
+  const checkHealth = async (id: string) => {
+    setError('');
+    try {
+      const res = await apiRequest(`/models/${id}/health`, { method: 'POST' });
+      setHealthOut((prev) => ({ ...prev, [id]: res }));
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const discoverModels = async (id: string) => {
+    setError('');
+    try {
+      const res = await apiRequest(`/models/${id}/models`);
+      setDiscovered((prev) => ({ ...prev, [id]: res }));
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const runRoute = async () => {
     setError('');
@@ -240,7 +343,7 @@ export function ModelCenterSection() {
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Type</th><th>API Key Env</th><th>Local</th><th>Configured</th><th>Health</th></tr></thead>
+              <thead><tr><th>Name</th><th>Type</th><th>API Key Env</th><th>Local</th><th>Configured</th><th>Health (recorded)</th><th>Actions</th></tr></thead>
               <tbody>
                 {data.providers.map((p: any) => (
                   <tr key={p.id}>
@@ -248,8 +351,28 @@ export function ModelCenterSection() {
                     <td><code>{p.provider_type}</code></td>
                     <td><code>{p.api_key_env || 'none'}</code></td>
                     <td>{p.is_local ? 'Yes' : 'No'}</td>
-                    <td><span className={`badge ${p.configured ? 'ok' : 'warn'}`}>{p.configured ? 'Configured' : 'Key Missing'}</span></td>
-                    <td><span className="badge info">{p.health_status}</span></td>
+                    <td>
+                      <span className={`badge ${p.provider_type === 'local_deterministic' ? 'warn' : p.configured ? 'ok' : 'warn'}`}>
+                        {p.provider_type === 'local_deterministic' ? 'Deterministic (non-LLM)' : p.configured ? 'Configured' : 'Key Missing'}
+                      </span>
+                    </td>
+                    <td><span className={`badge ${p.health_status === 'healthy' ? 'ok' : p.health_status === 'unconfigured' || p.health_status === 'unknown' ? 'info' : 'warn'}`}>{p.health_status}</span></td>
+                    <td>
+                      <div className="row">
+                        <button className="btn" onClick={() => checkHealth(p.id)}>Health Check</button>
+                        <button className="btn" onClick={() => discoverModels(p.id)}>Models</button>
+                      </div>
+                      {healthOut[p.id] && (
+                        <div className="muted" style={{ marginTop: 4 }}>
+                          {healthOut[p.id].health.status}: {healthOut[p.id].health.detail}
+                        </div>
+                      )}
+                      {discovered[p.id] && (
+                        <div className="muted" style={{ marginTop: 4 }}>
+                          {discovered[p.id].status === 'ok' ? `${discovered[p.id].models.length} models: ${discovered[p.id].models.slice(0, 3).join(', ')}` : discovered[p.id].error}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

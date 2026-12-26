@@ -53,3 +53,7 @@ Production builds (`npm run build`) are served automatically by FastAPI from `da
 ## Documentation
 - [Architecture Map](docs/architecture.md)
 - [Security & Trust Lifecycle](docs/security.md)
+- [MCP Client Configuration & Compatibility](docs/mcp_clients.md)
+- [Configuration, Database & Deployment](docs/configuration.md)
+- [Developer Guide (Agents, Tools, Workflows, Tests)](docs/development.md)
+- [API Reference](docs/api.md)

@@ -16,9 +16,13 @@ from sqlalchemy.orm import Session
 from agents.collaboration.engine import MultiAgentOrchestrator, TaskContract
 from agents.evaluation.engine import CapabilityAssessmentEngine
 from agents.gateway.engine import UniversalAgentGateway
+from agents.pipeline import AgentExecutionPipeline
 from agents.specialists.roster import SPECIALIST_PROFILES
 from api.deps import get_current_principal
+from api.tool_center import router as tool_center_router
+from api.tool_intelligence import router as tool_intelligence_router
 from api.schemas import (
+    AgentPipelineRequest,
     AgentRegisterRequest,
     ApiKeyCreateRequest,
     ApprovalDecisionRequest,
@@ -51,7 +55,7 @@ from api.schemas import (
     WorkflowExecuteRequest,
 )
 from core.config import get_settings
-from core.errors import NexusError, NotFoundError
+from core.errors import ConflictError, NexusError, NotFoundError, ValidationFailureError
 from core.intelligence.catalog import ALL_30_ENGINES
 from core.intelligence.learning_engine import LearningIntelligenceEngine
 from core.intelligence.ops_engines import PerformanceIntelligenceEngine, RecoveryIntelligenceEngine
@@ -59,6 +63,7 @@ from core.logging_utils import configure_logging, correlation_id_var, new_correl
 from core.orchestrator.engine import CognitiveOrchestrator
 from core.planning.engine import DecisionIntelligenceEngine, DecisionOption
 from core.types import Principal, TrustStatus, UserRole, utc_now
+from core.version import __version__, build_info
 from engines.agent_import.engine import AgentToolImportEngine
 from engines.composition.engine import ToolCompositionEngine
 from engines.federation.engine import McpFederationEngine
@@ -71,6 +76,7 @@ from engines.tool_creation.engine import AIToolCreationEngine
 from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
 from engines.verification.engine import VerificationIntelligenceEngine
 from execution.monitoring.monitor import runtime_monitor
+from execution.permissions.approvals import has_approved_request
 from execution.permissions.audit import record_audit
 from execution.permissions.auth import (
     authenticate_user,
@@ -80,10 +86,15 @@ from execution.permissions.auth import (
 )
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
 from execution.runtime.executor import SecureExecutionEngine
+from integrations.diagnostics import collect_diagnostics, collect_engine_statuses
 from memory.engine import PersistentMemoryEngine
 from memory.knowledge_graph.engine import KnowledgeGraphEngine
 from models.capability_profiles.defaults import seed_default_providers
-from models.providers.adapters import is_provider_configured
+from models.providers.adapters import (
+    check_provider_health,
+    is_provider_configured,
+    list_provider_models,
+)
 from models.router.engine import ModelIntelligenceRouter, RoutingRequirements
 from registry.metadata.native_tools import register_all_native_handlers, seed_native_tools
 from registry.service import ToolRegistryService
@@ -116,6 +127,10 @@ from workers.worker import enqueue_job
 async def _lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(settings.log_level)
+    if settings.is_production:
+        errors = settings.production_config_errors()
+        if errors:
+            raise RuntimeError("Unsafe production configuration: " + "; ".join(errors))
     init_db()
     register_all_native_handlers()
     with session_scope() as db:
@@ -127,11 +142,15 @@ async def _lifespan(_app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    docs_enabled = settings.enable_api_docs and not settings.is_production
     app = FastAPI(
         title="NEXUS TOOLX API",
-        version="1.0.0",
+        version=__version__,
         description="Universal AI Intelligence & Capability Infrastructure API.",
         lifespan=_lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
 
     app.add_middleware(
@@ -152,6 +171,13 @@ def create_app() -> FastAPI:
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+            )
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+            if get_settings().is_production:
+                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
             return response
         finally:
             correlation_id_var.reset(token)
@@ -183,6 +209,7 @@ def create_app() -> FastAPI:
     decision_engine = DecisionIntelligenceEngine()
     orchestrator = CognitiveOrchestrator()
     ma_orchestrator = MultiAgentOrchestrator()
+    agent_pipeline = AgentExecutionPipeline()
     agent_gw = UniversalAgentGateway()
     router = ModelIntelligenceRouter()
     cap_engine = CapabilityAssessmentEngine()
@@ -191,23 +218,51 @@ def create_app() -> FastAPI:
     recovery = RecoveryIntelligenceEngine()
 
     prefix = "/api/v1"
+    app.include_router(tool_center_router, prefix=prefix)
+    app.include_router(tool_intelligence_router, prefix=prefix)
 
     # ---------------- HEALTH & METADATA ----------------
     @app.get(f"{prefix}/health")
     def health() -> dict[str, Any]:
+        db_health = check_db_health()
+        cache_health = get_cache().check_health()
+        overall = "healthy"
+        if db_health.get("status") != "healthy":
+            overall = "unavailable"
+        elif cache_health.get("status") != "healthy":
+            overall = "degraded"
         return {
             "product": "NEXUS TOOLX",
-            "version": "1.0.0",
-            "status": "ok",
-            "database": check_db_health(),
-            "cache": get_cache().check_health(),
+            "version": __version__,
+            "status": overall,
+            "database": db_health,
+            "cache": cache_health,
             "runtime": runtime_monitor.snapshot(),
-            "production_warnings": get_settings().validate_production_safety(),
+            # Public health must not disclose configuration weaknesses in production.
+            "production_warnings": [] if get_settings().is_production else get_settings().validate_production_safety(),
         }
+
+    @app.get(f"{prefix}/ready")
+    def ready() -> Any:
+        db_health = check_db_health()
+        cache_health = get_cache().check_health()
+        if db_health.get("status") != "healthy":
+            return JSONResponse(status_code=503, content={"status": "unavailable", "database": db_health})
+        return {"status": "ready", "database": db_health, "cache": cache_health}
+
+    @app.get(f"{prefix}/version")
+    def version() -> dict[str, Any]:
+        info = build_info()
+        return {"product": "NEXUS TOOLX", **info, "environment": get_settings().app_env}
+
+    @app.get(f"{prefix}/diagnostics")
+    def diagnostics(principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        return collect_diagnostics(db, principal=principal)
 
     @app.get(f"{prefix}/engines")
     def list_engines() -> dict[str, Any]:
-        return {"count": len(ALL_30_ENGINES), "items": [e.model_dump() for e in ALL_30_ENGINES]}
+        items = collect_engine_statuses()
+        return {"count": len(items), "items": items}
 
     # ---------------- AUTH ----------------
     @app.post(f"{prefix}/auth/register", status_code=201)
@@ -220,6 +275,8 @@ def create_app() -> FastAPI:
             password=body.password,
             role=body.role,
         )
+        # New tenants get their own provider profile rows (tenant-scoped).
+        seed_default_providers(db, tenant.id)
         token, principal = authenticate_user(
             db,
             tenant_slug=tenant.slug,
@@ -381,12 +438,21 @@ def create_app() -> FastAPI:
 
     @app.post(f"{prefix}/tools/{{tool_id}}/execute")
     def tools_execute(tool_id: str, body: ToolExecuteRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        # Approval is verified from the database; client-supplied booleans are ignored.
+        approved = has_approved_request(
+            db,
+            tenant_id=principal.tenant_id,
+            action_type="tool_execute",
+            target_type="tool",
+            target_id=tool_id,
+            requested_by=principal.actor_id,
+        )
         ex = executor.execute_tool(
             db,
             principal=principal,
             tool_id=tool_id,
             params=body.params,
-            has_approval=body.has_approval,
+            has_approval=approved,
             timeout_seconds=body.timeout_seconds,
         )
         return {
@@ -412,6 +478,31 @@ def create_app() -> FastAPI:
     def tools_promote(tool_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
         req = registry_svc.request_global_promotion(db, principal=principal, tool_id=tool_id, summary="Request global verified registry promotion.")
         return {"approval_request_id": req.id, "status": req.status}
+
+    @app.post(f"{prefix}/tools/{{tool_id}}/request-approval", status_code=201)
+    def tools_request_approval(tool_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_scope(principal, "tools:read")
+        tool = db.get(ToolRegistryRecord, tool_id)
+        if tool is None:
+            raise NotFoundError(f"Tool '{tool_id}' not found.")
+        if tool.registry_scope != "global" or tool.trust_status != TrustStatus.APPROVED.value:
+            require_tenant_match(principal, tool.tenant_id)
+        req = ApprovalRequest(
+            tenant_id=principal.tenant_id,
+            project_id=principal.project_id,
+            requested_by=principal.actor_id,
+            action_type="tool_execute",
+            target_type="tool",
+            target_id=tool.id,
+            risk_level="high" if tool.trust_status == TrustStatus.UNTRUSTED.value else "medium",
+            status="pending",
+            summary=f"Approve execution of tool '{tool.namespace}.{tool.name}'.",
+            payload={"tool_id": tool.id, "trust_status": tool.trust_status},
+        )
+        db.add(req)
+        record_audit(db, tenant_id=principal.tenant_id, actor_id=principal.actor_id, action="tool.approval_requested", resource_type="tool", resource_id=tool.id)
+        db.flush()
+        return {"approval_request_id": req.id, "status": req.status, "tool_id": tool.id}
 
     @app.post(f"{prefix}/tools/{{tool_id}}/rollback")
     def tools_rollback(tool_id: str, body: ToolRollbackRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -479,6 +570,16 @@ def create_app() -> FastAPI:
             )
         )
 
+    @app.post(f"{prefix}/agents/pipeline")
+    def agents_pipeline_run(body: AgentPipelineRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        return agent_pipeline.run(
+            db,
+            principal=principal,
+            objective=body.objective,
+            max_agents=body.max_agents,
+            allowed_tool_names=body.allowed_tool_names,
+        )
+
     # ---------------- MODELS & ROUTER ----------------
     @app.get(f"{prefix}/models")
     def models_list(principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -518,6 +619,53 @@ def create_app() -> FastAPI:
                 for m in profiles
             ],
         }
+
+    @app.post(f"{prefix}/models/{{provider_id}}/health")
+    async def models_provider_health(provider_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_scope(principal, "models:read")
+        provider = db.get(ModelProvider, provider_id)
+        if provider is None:
+            raise NotFoundError(f"Model provider '{provider_id}' not found.")
+        require_tenant_match(principal, provider.tenant_id)
+        check = await check_provider_health(
+            provider_type=provider.provider_type,
+            base_url=provider.base_url,
+            api_key_env=provider.api_key_env,
+            is_local=provider.is_local,
+            timeout_seconds=min(provider.timeout_seconds, 10.0),
+        )
+        provider.health_status = check["status"]
+        record_audit(
+            db,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.actor_id,
+            action="model.provider_health_check",
+            resource_type="model_provider",
+            resource_id=provider.id,
+            details={"provider": provider.name, "status": check["status"], "error_kind": check.get("error_kind")},
+        )
+        db.flush()
+        return {"provider_id": provider.id, "provider": provider.name, "health": check, "health_status": provider.health_status}
+
+    @app.get(f"{prefix}/models/{{provider_id}}/models")
+    async def models_provider_discover(provider_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_scope(principal, "models:read")
+        provider = db.get(ModelProvider, provider_id)
+        if provider is None:
+            raise NotFoundError(f"Model provider '{provider_id}' not found.")
+        require_tenant_match(principal, provider.tenant_id)
+        try:
+            models = await list_provider_models(
+                provider_type=provider.provider_type,
+                base_url=provider.base_url,
+                api_key_env=provider.api_key_env,
+                timeout_seconds=min(provider.timeout_seconds, 10.0),
+            )
+        except Exception as exc:  # noqa: BLE001 - provider discovery reports failure honestly
+            provider.health_status = "unreachable"
+            db.flush()
+            return {"provider_id": provider.id, "provider": provider.name, "status": "error", "error": str(exc)[:300], "models": []}
+        return {"provider_id": provider.id, "provider": provider.name, "status": "ok", "models": models}
 
     @app.post(f"{prefix}/models/route")
     async def models_route(body: ModelRouteRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -684,8 +832,14 @@ def create_app() -> FastAPI:
             credential=body.credential,
             timeout_seconds=body.timeout_seconds,
             rate_limit_rpm=body.rate_limit_rpm,
+            stdio_args=body.stdio_args,
+            stdio_env=body.stdio_env,
         )
         return federation.serialize(conn)
+
+    @app.post(f"{prefix}/federation/connections/{{conn_id}}/health")
+    async def federation_health(conn_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        return await federation.health_check(db, principal=principal, connection_id=conn_id)
 
     @app.post(f"{prefix}/federation/connections/{{conn_id}}/discover")
     async def federation_discover(conn_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -720,9 +874,33 @@ def create_app() -> FastAPI:
         wf, validation = composer.create_workflow(db, principal=principal, name=body.name, description=body.description, steps=body.steps)
         return {"id": wf.id, "name": wf.name, "validation": validation}
 
+    @app.post(f"{prefix}/workflows/{{workflow_id}}/request-approval", status_code=201)
+    def workflows_request_approval(workflow_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_scope(principal, "workflows:read")
+        wf = db.get(Workflow, workflow_id)
+        if wf is None:
+            raise NotFoundError(f"Workflow '{workflow_id}' not found.")
+        require_tenant_match(principal, wf.tenant_id)
+        req = ApprovalRequest(
+            tenant_id=principal.tenant_id,
+            project_id=principal.project_id,
+            requested_by=principal.actor_id,
+            action_type="workflow_execute",
+            target_type="workflow",
+            target_id=wf.id,
+            risk_level="medium",
+            status="pending",
+            summary=f"Approve execution of workflow '{wf.name}'.",
+            payload={"workflow_id": wf.id},
+        )
+        db.add(req)
+        record_audit(db, tenant_id=principal.tenant_id, actor_id=principal.actor_id, action="workflow.approval_requested", resource_type="workflow", resource_id=wf.id)
+        db.flush()
+        return {"approval_request_id": req.id, "status": req.status, "workflow_id": wf.id}
+
     @app.post(f"{prefix}/workflows/{{workflow_id}}/execute")
     def workflows_execute(workflow_id: str, body: WorkflowExecuteRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
-        ex = composer.execute_workflow(db, principal=principal, workflow_id=workflow_id, input_payload=body.input_payload, has_approval=body.has_approval)
+        ex = composer.execute_workflow(db, principal=principal, workflow_id=workflow_id, input_payload=body.input_payload)
         return {
             "id": ex.id,
             "workflow_id": ex.workflow_id,
@@ -816,7 +994,12 @@ def create_app() -> FastAPI:
         if req is None:
             raise NotFoundError("Approval request not found.")
         require_tenant_match(principal, req.tenant_id)
-        decision = "approved" if body.decision.lower() == "approved" else "rejected"
+        if req.status != "pending":
+            raise ConflictError(f"Approval request is already '{req.status}' and cannot be decided again.")
+        requested_decision = body.decision.lower()
+        if requested_decision not in {"approved", "rejected"}:
+            raise ValidationFailureError("decision must be 'approved' or 'rejected'.")
+        decision = requested_decision
         req.status = decision
         req.decided_by = principal.actor_id
         req.decision_note = body.note
@@ -920,8 +1103,11 @@ def create_app() -> FastAPI:
         def serve_spa(full_path: str):
             if full_path.startswith("api/"):
                 return JSONResponse(status_code=404, content={"error": "not_found", "message": "API endpoint not found."})
+            if full_path in {"docs", "redoc", "openapi.json"} or full_path.startswith("docs/"):
+                return JSONResponse(status_code=404, content={"error": "not_found", "message": "API documentation is disabled."})
             target = (dist_dir / full_path).resolve()
-            if full_path and target.is_file() and str(target).startswith(str(dist_dir)):
+            # Use is_relative_to (not string prefix): prevents sibling-prefix traversal.
+            if full_path and target.is_file() and target.is_relative_to(dist_dir):
                 return FileResponse(str(target))
             return FileResponse(str(dist_dir / "index.html"))
 
