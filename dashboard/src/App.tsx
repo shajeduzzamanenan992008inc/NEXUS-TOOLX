@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
-import { apiRequest } from './api';
+import {
+  Layers,
+  Lock,
+  LogOut,
+  Settings,
+} from 'lucide-react';
+import { apiRequest, getToken, setToken } from './api';
+import { AdminDashboardSection } from './sections/AdminDashboardSection';
+import { UserDashboardSection } from './sections/UserDashboardSection';
 
-type SectionId =
-  | 'admin'
-  | 'user';
+type SectionId = 'admin' | 'user';
 
 const NAV_ITEMS: { id: SectionId; label: string; icon: any }[] = [
   { id: 'admin', label: 'Admin Dashboard', icon: Settings },
@@ -91,11 +97,11 @@ export default function App() {
             )}
             <div className="field">
               <label htmlFor="auth-email">Email</label>
-              <input id="auth-email" type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              <input id="auth-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="auth-pw">Password (min 8 chars)</label>
-              <input id="auth-pw" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
+              <input id="auth-pw" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
             </div>
             <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} type="submit">
               <Lock size={15} /> {mode === 'login' ? 'Sign In' : 'Create Workspace Account'}
