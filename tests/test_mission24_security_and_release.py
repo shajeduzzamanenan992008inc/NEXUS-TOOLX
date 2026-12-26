@@ -182,12 +182,16 @@ def test_production_configuration_validation_and_tenant_signup_guard(isolated_en
         cors_origins="*",
         app_debug=True,
         sandbox_allow_network=True,
+        database_url="sqlite:///./data/test.db",
+        redis_url="",
     )
     errors = unsafe.production_config_errors()
     joined = " ".join(errors)
     assert "JWT_SECRET" in joined and "ENCRYPTION_KEY" in joined
     assert "ALLOW_TENANT_SELF_SIGNUP" in joined and "ENABLE_API_DOCS" in joined
     assert "CORS" in joined and "APP_DEBUG" in joined and "SANDBOX_ALLOW_NETWORK" in joined
+    # Mission 27.4 production requirements additionally block on SQLite and missing Redis.
+    assert "PostgreSQL" in joined and "REDIS_URL" in joined
 
     strong = "x" * 48
     safe = Settings(
@@ -200,6 +204,8 @@ def test_production_configuration_validation_and_tenant_signup_guard(isolated_en
         cors_origins="https://nexus.example.com",
         app_debug=False,
         sandbox_allow_network=False,
+        database_url="postgresql+psycopg://user:password@host:5432/database_name",
+        redis_url="redis://localhost:6379/0",
     )
     assert safe.production_config_errors() == []
 

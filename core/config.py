@@ -166,6 +166,10 @@ class Settings(BaseSettings):
             errors.append("ALLOW_TENANT_SELF_SIGNUP must be false in production (use bootstrap admin or invites).")
         if self.enable_api_docs:
             errors.append("ENABLE_API_DOCS must be false in production unless explicitly approved.")
+        if self.database_url.startswith("sqlite"):
+            errors.append("PostgreSQL is required for production instead of SQLite.")
+        if not self.redis_url:
+            errors.append("REDIS_URL must be set for production distributed coordination.")
         return errors
 
     def validate_production_safety(self) -> list[str]:

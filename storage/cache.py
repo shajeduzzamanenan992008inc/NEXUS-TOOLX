@@ -101,7 +101,9 @@ class CacheBackend:
                 return {"status": "healthy", "backend": "redis"}
             except Exception as exc:
                 return {"status": "degraded", "backend": "redis", "error": str(exc)}
-        return {"status": "healthy", "backend": self._backend_name}
+        # Production multi-worker operation must fail closed when Redis is unavailable;
+        # never silently substitute process-local memory as "healthy".
+        return {"status": "healthy", "backend": self._backend_name, "distributed": self._client is not None}
 
 
 _cache: CacheBackend | None = None

@@ -231,6 +231,9 @@ def create_app() -> FastAPI:
             overall = "unavailable"
         elif cache_health.get("status") != "healthy":
             overall = "degraded"
+        elif get_settings().is_production and cache_health.get("distributed") is False:
+            # Production multi-worker must fail closed when distributed coordination is unavailable.
+            overall = "degraded"
         return {
             "product": "NEXUS TOOLX",
             "version": __version__,
