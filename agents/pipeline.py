@@ -35,6 +35,9 @@ def _derive_tool_params(tool: dict[str, Any], objective: str) -> dict[str, Any] 
     Returns ``None`` when parameters cannot be derived safely; the pipeline will
     not guess inputs for arbitrary tools.
     """
+    # Bound the input before any regular expression runs, so a very long
+    # objective cannot make the parameter patterns backtrack for long.
+    objective = str(objective)[:4000]
     full_name = tool.get("full_name", "")
     schema = tool.get("input_schema") or {}
     props = schema.get("properties") or {}

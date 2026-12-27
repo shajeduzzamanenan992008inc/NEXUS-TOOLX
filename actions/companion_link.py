@@ -10,6 +10,7 @@ retry round-2 (same rid). App-error turant raise (AppError, dobara nahi).
 """
 
 import json
+import os
 import sys
 import threading
 import time
@@ -509,6 +510,10 @@ def pair_new(broker: str = "", port: int = 0) -> dict:
     TERMUX_CFG.parent.mkdir(parents=True, exist_ok=True)
     TERMUX_CFG.write_text(json.dumps(t, indent=4, ensure_ascii=False),
                           encoding="utf-8")
+    try:
+        os.chmod(TERMUX_CFG, 0o600)
+    except OSError:
+        pass
     return {"v": 1, "id": phone_id, "secret": secret,
             "broker": broker or "", "port": port or 0}
 

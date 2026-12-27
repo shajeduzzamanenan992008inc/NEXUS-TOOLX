@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from core.config import get_settings
@@ -24,8 +24,15 @@ class ArtifactStorage:
 
     def _path(self, relative: str) -> Path:
         normalized = safe_rel_path(relative)
+        parts = PurePosixPath(normalized).parts
+        if (
+            PurePosixPath(normalized).is_absolute()
+            or not parts
+            or any(part in {".", ".."} for part in parts)
+        ):
+            raise ValueError("Storage path must stay inside the storage root.")
         target = (self.root / normalized).resolve()
-        if not target.is_relative_to(self.root):
+        if os.path.commonpath((str(self.root), str(target))) != str(self.root):
             raise ValueError("Storage path escapes the configured root.")
         return target
 

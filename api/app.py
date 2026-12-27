@@ -1083,6 +1083,7 @@ def create_app() -> FastAPI:
 
     @app.get(f"{prefix}/audit")
     def audit_list(limit: int = 100, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_role(principal, {UserRole.ADMIN, UserRole.OPERATOR})
         rows = list(db.scalars(select(AuditEvent).where(AuditEvent.tenant_id == principal.tenant_id).order_by(AuditEvent.created_at.desc()).limit(min(limit, 300))))
         return {
             "items": [
@@ -1151,6 +1152,7 @@ def create_app() -> FastAPI:
 
     @app.get(f"{prefix}/admin/jobs")
     def admin_jobs(principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_role(principal, {UserRole.ADMIN, UserRole.OPERATOR})
         rows = list(db.scalars(select(BackgroundJob).where(BackgroundJob.tenant_id == principal.tenant_id).order_by(BackgroundJob.created_at.desc()).limit(50)))
         return {"items": [{"id": j.id, "job_type": j.job_type, "status": j.status, "attempts": j.attempts, "result": j.result, "error": j.error_message} for j in rows]}
 

@@ -53,10 +53,13 @@ def test_client_has_approval_flag_cannot_bypass_tool_or_workflow_approval(client
     viewer_headers, _ = _register(client, "default", "viewer-approval@default.example", role="viewer")
     calc_id = _calc_id(client, admin_headers)
 
-    # Make the calculator UNTRUSTED in this isolated test DB.
+    # Make the calculator tenant-private and UNTRUSTED in this isolated test DB. A Global-scoped
+    # tool that loses APPROVED trust belongs to the Temporary Registry and is non-executable by
+    # design; the approval flow is verified here on a private tool (see test_registry_structure).
     with session_scope() as db:
         calc = db.get(ToolRegistryRecord, calc_id)
         assert calc is not None
+        calc.registry_scope = "personal"
         calc.trust_status = "UNTRUSTED"
         db.flush()
 

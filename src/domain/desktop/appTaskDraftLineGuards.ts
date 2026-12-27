@@ -17,10 +17,19 @@ const markerOf = (line: string): string | undefined =>
 
 const isCommand = (line: string) => /^\s*\\[\p{L}_]+\b/u.test(line);
 
+const stripMarkup = (line: string): string => {
+  let current = line;
+  for (;;) {
+    const next = current.replaceAll(/<[^>]*>/gu, "");
+    if (next === current) return next;
+    current = next;
+  }
+};
+
 const isMarkup = (line: string) =>
   isCommand(line) ||
   !/[\p{L}\d]/u.test(
-    line.replaceAll(/<[^>]*>/gu, "").replace(/^\s*[^\s:]+:\s*$/u, ""),
+    stripMarkup(line).replace(/^\s*[^\s:]+:\s*$/u, ""),
   );
 
 const keywordOf = (line: string): string | undefined =>

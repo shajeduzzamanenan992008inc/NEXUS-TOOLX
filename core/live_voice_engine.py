@@ -695,10 +695,7 @@ class LiveVoiceEngine:
         self._running = True
         self._loop = asyncio.get_running_loop()
         models = live_model_candidates()
-        logger.info(
-            "[LiveVoice] Model candidates: %s (api %s)",
-            ", ".join(models), live_api_version(),
-        )
+        logger.info("[LiveVoice] %d model candidate(s) available", len(models))
 
         failures = 0
 
@@ -711,7 +708,7 @@ class LiveVoiceEngine:
                 for target_model in models:
                     if not self._running:
                         break
-                    logger.info(f"[LiveVoice] Connecting to {target_model}...")
+                    logger.info("[LiveVoice] Connecting...")
                     self.set_state("CONNECTING")
                     connect_cm = None
                     try:
@@ -731,9 +728,7 @@ class LiveVoiceEngine:
                     except Exception as exc:
                         cycle_errors.append(exc)
                         kind = "permanent" if is_permanent_live_error(exc) else "transient"
-                        logger.warning(
-                            f"[LiveVoice] Connection attempt failed on {target_model} ({kind}): {exc}"
-                        )
+                        logger.warning("[LiveVoice] Connection attempt failed (%s)", kind)
                         if connect_cm is not None:
                             try:
                                 await connect_cm.__aexit__(type(exc), exc, exc.__traceback__)
@@ -745,7 +740,7 @@ class LiveVoiceEngine:
                     connected = True
                     connected_at = time.monotonic()
                     self.set_state("LISTENING")
-                    logger.info(f"[LiveVoice] ✅ Connected to {target_model}!")
+                    logger.info("[LiveVoice] Connected")
 
                     try:
                         async with asyncio.TaskGroup() as tg:

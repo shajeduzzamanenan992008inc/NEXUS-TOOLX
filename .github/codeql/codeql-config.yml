@@ -1,0 +1,14 @@
+name: "NEXUS TOOLX CodeQL configuration"
+
+# Test code, fixtures and verification scripts deliberately contain hostile
+# payloads (shell strings, regexes, HTML, SQL) to exercise the guards under
+# test. Scanning them reports the payloads themselves, not a defect in the
+# product, so they are excluded from analysis.
+paths-ignore:
+  - "tests/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "scripts/verify/**"
+  - "models/providers/_tests.py"

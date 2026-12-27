@@ -51,6 +51,11 @@ def _write_config(data: dict) -> None:
     ensure_config_dir()
     tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    try:
+        # The file can hold API keys; keep it readable by the owner only.
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     for attempt in range(20):
         try:
             os.replace(tmp, CONFIG_FILE)

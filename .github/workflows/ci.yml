@@ -13,7 +13,7 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -52,7 +52,7 @@ jobs:
       run:
         working-directory: dashboard
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -66,12 +66,36 @@ jobs:
   container:
     runs-on: ubuntu-latest
     needs: [backend, dashboard]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: nexus_toolx
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: nexus_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexus -d nexus_toolx"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build production image
         run: docker build -t nexus-toolx:ci .
       - name: Smoke test container readiness and version endpoint
         run: |
+          # Production startup validation requires PostgreSQL and Redis; the job provides both.
           JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
           ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
           docker run -d --name nexus-ci -p 8000:8000 \
@@ -80,7 +104,10 @@ jobs:
             -e ENCRYPTION_KEY="$ENCRYPTION_KEY" \
             -e ALLOW_TENANT_SELF_SIGNUP=false \
             -e ENABLE_API_DOCS=false \
-            -e DATABASE_URL=sqlite:////app/data/nexus_toolx.db \
+            -e CORS_ORIGINS=https://nexus.example.com \
+            -e SANDBOX_ALLOW_NETWORK=false \
+            -e DATABASE_URL=postgresql+psycopg://nexus:nexus_ci_password@127.0.0.1:5432/nexus_toolx \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
             nexus-toolx:ci
           ready=""
           for _ in $(seq 1 30); do

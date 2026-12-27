@@ -29,23 +29,55 @@ export function UserDashboardSection() {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [chatMessage, setChatMessage] = useState('');
-  const [chatHistory] = useState<Array<{role: string, content: string}>>([]);
-  const [isThinking] = useState(false);
+  const [chatHistory, setChatHistory] = useState<Array<{ role: string; content: string }>>([]);
+  const [isThinking, setIsThinking] = useState(false);
 
-  // Load initial data
+  // Load initial data. MCP connections are the tenant's federation connections.
   useEffect(() => {
     Promise.all([
       apiRequest('/overview'),
-      apiRequest('/mcp/connections'),
+      apiRequest('/federation/connections'),
       apiRequest('/tools?page_size=50'),
-    ]).then(([ov, mcp, tools]) => {
-      setData({ overview: ov, mcp: mcp, tools: tools.items || [] });
-    }).catch((e) => setError(e.message));
+    ])
+      .then(([ov, connections, tools]) => {
+        const items = connections.items || [];
+        setData({
+          overview: ov,
+          mcp: {
+            status: items.length > 0 ? 'configured' : 'disconnected',
+            endpoint: items[0]?.endpoint || 'not configured',
+            count: items.length,
+          },
+          tools: tools.items || [],
+        });
+      })
+      .catch((e) => setError(e.message));
   }, []);
 
-  // Note: setChatHistory and setIsThinking are used in JSX below
-  /* TS internally does not track useState setters as "read" in the same scope,
-     but they ARE invoked via the onChange/onClick handlers below. */
+  const sendChatMessage = async () => {
+    const message = chatMessage.trim();
+    if (!message || isThinking) return;
+    setChatMessage('');
+    setChatHistory((history) => [...history, { role: 'user', content: message }]);
+    setIsThinking(true);
+    try {
+      const res = await apiRequest('/chatbot', {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      });
+      setChatHistory((history) => [
+        ...history,
+        { role: 'assistant', content: res.response || res.message || 'No response.' },
+      ]);
+    } catch (e: any) {
+      setChatHistory((history) => [
+        ...history,
+        { role: 'assistant', content: `Error: ${e.message}` },
+      ]);
+    } finally {
+      setIsThinking(false);
+    }
+  };
 
   const renderContent = () => {
     switch (section) {
@@ -198,7 +230,7 @@ export function UserDashboardSection() {
                   onChange={(e) => setChatMessage(e.target.value)}
                   style={{ flex: 1, marginRight: 8 }}
                 />
-                <button className="btn" onClick={() => apiRequest('/chatbot', { method: 'POST', body: JSON.stringify({ message: chatMessage }) })} disabled={isThinking}>
+                <button className="btn" onClick={() => void sendChatMessage()} disabled={isThinking}>
                   {isThinking ? 'Sending...' : 'Send'}
                 </button>
               </div>

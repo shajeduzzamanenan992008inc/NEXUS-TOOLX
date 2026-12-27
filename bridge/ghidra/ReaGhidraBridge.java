@@ -8358,6 +8358,14 @@ public final class ReaGhidraBridge extends HeadlessScript {
     }
 
     private static ValueMatcher regexMatcher(String field, String expression, boolean caseSensitive) {
+        // A user-supplied expression is compiled here. Bound its length so a
+        // hostile pattern cannot spend unbounded time in the compiler.
+        if (expression == null || expression.length() > 512)
+            throw RequestFailure.forField(
+                "invalid_regex_pattern",
+                "Regex pattern must be 1-512 characters",
+                field
+            );
         Pattern pattern;
         try {
             pattern = Pattern.compile(

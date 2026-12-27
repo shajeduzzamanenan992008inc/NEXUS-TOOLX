@@ -125,6 +125,10 @@ def save_termux_config(phone_id: str = "", broker: str = "", port: int = 0,
     CFG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CFG_PATH.write_text(json.dumps(d, indent=4, ensure_ascii=False),
                         encoding="utf-8")
+    try:
+        os.chmod(CFG_PATH, 0o600)
+    except OSError:
+        pass
 
 
 def _topics(phone_id: str) -> tuple[str, str, str]:

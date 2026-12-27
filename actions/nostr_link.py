@@ -18,6 +18,7 @@ andar retry — 100/100 completion target.
 """
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -80,6 +81,10 @@ def _load_json(p: Path) -> dict:
 def _save_json(p: Path, d: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
 
 
 def _cfg() -> dict:

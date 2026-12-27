@@ -32,6 +32,7 @@ COPY integrations ./integrations
 COPY memory ./memory
 COPY models ./models
 COPY registry ./registry
+COPY nexus_installer ./nexus_installer
 COPY storage ./storage
 COPY workers ./workers
 COPY config ./config

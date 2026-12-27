@@ -119,7 +119,12 @@ export default function App() {
     );
   }
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === active)!;
+  // Admin capabilities are only rendered for privileged roles; the backend still enforces
+  // authorization for every admin-only endpoint (frontend visibility is not a security boundary).
+  const canUseAdmin = principal.role === 'admin' || principal.role === 'operator';
+  const visibleNav = canUseAdmin ? NAV_ITEMS : NAV_ITEMS.filter((n) => n.id === 'user');
+  const effectiveActive: SectionId = canUseAdmin ? active : 'user';
+  const currentNav = NAV_ITEMS.find((n) => n.id === effectiveActive)!;
 
   return (
     <div className="app-shell">
@@ -131,14 +136,14 @@ export default function App() {
             <div className="muted" style={{ fontSize: 11 }}>Control Center</div>
           </div>
         </div>
-        {NAV_ITEMS.map((item) => {
+        {visibleNav.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
-              className={`nav-item ${active === item.id ? 'active' : ''}`}
+              className={`nav-item ${effectiveActive === item.id ? 'active' : ''}`}
               onClick={() => setActive(item.id)}
-              aria-current={active === item.id ? 'page' : undefined}
+              aria-current={effectiveActive === item.id ? 'page' : undefined}
             >
               <Icon size={16} />
               <span>{item.label}</span>
@@ -162,8 +167,8 @@ export default function App() {
         </header>
 
         <main className="content">
-          {active === 'admin' && <AdminDashboardSection />}
-          {active === 'user' && <UserDashboardSection />}
+          {effectiveActive === 'admin' && canUseAdmin && <AdminDashboardSection />}
+          {effectiveActive === 'user' && <UserDashboardSection />}
         </main>
       </div>
     </div>

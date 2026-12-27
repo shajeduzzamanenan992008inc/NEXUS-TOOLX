@@ -219,7 +219,7 @@ def validate_manifest(raw: Any) -> dict[str, Any]:
         errors.append(f"Unknown category {category!r}; must be one of the 25 supported categories.")
 
     version = str(manifest.get("version") or "1.0.0").strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", version):
+    if len(version) > 64 or not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", version):
         errors.append("version must be a semantic version such as 1.0.0 or 1.2.0-rc.1.")
 
     in_schema = manifest.get("input_schema") or {"type": "object", "properties": {}}

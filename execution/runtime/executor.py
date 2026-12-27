@@ -21,6 +21,7 @@ from execution.monitoring.monitor import runtime_monitor
 from execution.permissions.audit import record_audit, record_security_event
 from execution.permissions.rbac import enforce_autonomy, require_scope, require_tenant_match
 from execution.sandbox.runner import execute_python_in_sandbox
+from registry.registries import is_global_eligible, registry_of
 from storage.models import ToolExecution, ToolRegistryRecord, ToolVersion, UsageMetric
 
 NativeHandler = Callable[[dict[str, Any], Principal, Session], dict[str, Any]]
@@ -57,11 +58,11 @@ class SecureExecutionEngine:
         if tool is None:
             raise NotFoundError(f"Tool '{tool_id}' not found.")
 
-        # Global approved tools may be read/executed across tenants; personal/project require tenant match.
-        if tool.registry_scope != "global" or tool.trust_status != TrustStatus.APPROVED.value:
-            require_tenant_match(principal, tool.tenant_id)
-
-        if tool.is_revoked or tool.trust_status in {TrustStatus.REVOKED.value, TrustStatus.QUARANTINED.value}:
+        # Registry gate: only private tools (own tenant) and eligible Global Registry tools may run.
+        # Temporary Registry tools, Quarantine Registry tools, and Global-scoped tools that do not
+        # satisfy every publication gate are never executable, even with an approval or L3+ autonomy.
+        registry = registry_of(tool)
+        if registry == "quarantine" or tool.is_revoked or tool.trust_status in {TrustStatus.REVOKED.value, TrustStatus.QUARANTINED.value}:
             record_security_event(
                 db,
                 tenant_id=principal.tenant_id,
@@ -69,11 +70,31 @@ class SecureExecutionEngine:
                 event_type="blocked_tool_execution",
                 actor_id=principal.actor_id,
                 target=f"{tool.namespace}.{tool.name}",
-                message=f"Blocked execution of {tool.trust_status} / revoked tool.",
+                message=f"Blocked execution of {tool.trust_status} / quarantined tool.",
             )
             raise SecurityViolationError(
                 f"Tool '{tool.name}' is {tool.trust_status} / revoked and cannot be executed."
             )
+        if registry == "temporary":
+            record_security_event(
+                db,
+                tenant_id=principal.tenant_id,
+                severity="high",
+                event_type="blocked_tool_execution",
+                actor_id=principal.actor_id,
+                target=f"{tool.namespace}.{tool.name}",
+                message="Blocked execution of non-public Temporary Registry tool.",
+            )
+            raise SecurityViolationError(
+                "Tools in the Temporary Registry are not public or executable until they are verified, "
+                "approved, and published to the Global Registry.",
+                details={"registry": "temporary", "execution_status": tool.execution_status},
+            )
+        if registry == "global" and not is_global_eligible(tool):
+            raise SecurityViolationError("Tool does not satisfy the Global Registry execution gates.")
+        if registry != "global":
+            # Personal/project tools are tenant-private.
+            require_tenant_match(principal, tool.tenant_id)
 
         if tool.source == "benchmark_metadata":
             raise ValidationFailureError("Benchmark metadata records are non-executable.")

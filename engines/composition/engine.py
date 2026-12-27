@@ -134,7 +134,10 @@ class ToolCompositionEngine:
                 adj[d].append(step["id"])
                 indegree[step["id"]] += 1
 
-            if step.get("when") is not None and not _CONDITION_RE.match(str(step.get("when"))):
+            condition = str(step.get("when"))
+            if step.get("when") is not None and (
+                len(condition) > 1024 or not _CONDITION_RE.match(condition)
+            ):
                 raise ValidationFailureError(
                     f"Step '{step['id']}' has unsupported condition expression: {step.get('when')!r}"
                 )

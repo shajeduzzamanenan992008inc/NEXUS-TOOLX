@@ -778,3 +778,61 @@ def test_lifecycle_and_revocation_sync_three_registries(client: TestClient):
     assert row["execution_status"] == "enabled"
     assert _temp_entry(client, admin, "life_publish") is None
     assert pub_tool["full_name"] in _global_names(client, admin)
+
+
+@pytest.mark.security
+@pytest.mark.integration
+def test_temporary_and_ineligible_global_tools_never_execute(client: TestClient):
+    """Execution gate: Temporary Registry and ineligible Global-scoped tools cannot run."""
+    admin, _ = _register(client, "reg-exec", "admin@reg-exec.example", role="admin")
+    dev, _ = _register(client, "reg-exec", "dev@reg-exec.example", role="developer")
+    other_admin, _ = _register(client, "reg-exec-other", "admin@reg-exec-other.example", role="admin")
+
+    tool = _make_tool(client, dev, "exec_gate_tool")
+    tool_id = tool["id"]
+    _set_tool(tool_id, trust_status="VERIFIED", test_status="passed", security_status="verified", execution_status="enabled")
+    promoted = client.post(f"/api/v1/tools/{tool_id}/promote", headers=dev)
+    assert promoted.status_code == 200, promoted.text
+    row = _tool_row(tool_id)
+    assert row["registry_scope"] == "temporary"
+    assert row["execution_status"] == "not_verified"
+
+    # Even an approved tool_execute approval cannot run a Temporary Registry tool.
+    req = client.post(f"/api/v1/tools/{tool_id}/request-approval", headers=dev)
+    assert req.status_code == 201, req.text
+    approved = client.post(
+        f"/api/v1/approvals/{req.json()['approval_request_id']}/decide",
+        headers=admin,
+        json={"decision": "approved", "note": "attempt to execute temporary tool"},
+    )
+    assert approved.status_code == 200, approved.text
+    blocked = client.post(f"/api/v1/tools/{tool_id}/execute", headers=dev, json={"params": {}})
+    assert blocked.status_code == 403, blocked.text
+    assert "Temporary Registry" in blocked.text
+
+    # A Global-scoped tool that fails a publication gate (disabled execution, archived, pending tests)
+    # is not Global-eligible and must not execute, including across tenants.
+    _set_tool(
+        tool_id,
+        registry_scope="global",
+        trust_status="APPROVED",
+        execution_status="disabled",
+        lifecycle_status="archived",
+        test_status="pending",
+    )
+    other_req = client.post(f"/api/v1/tools/{tool_id}/request-approval", headers=other_admin)
+    assert other_req.status_code == 201, other_req.text
+    client.post(
+        f"/api/v1/approvals/{other_req.json()['approval_request_id']}/decide",
+        headers=other_admin,
+        json={"decision": "approved", "note": "attempt to execute ineligible global tool"},
+    )
+    blocked_other = client.post(f"/api/v1/tools/{tool_id}/execute", headers=other_admin, json={"params": {}})
+    assert blocked_other.status_code == 403, blocked_other.text
+    assert tool["full_name"] not in _global_names(client, other_admin)
+
+    # Admin-only audit and job listings are not exposed to ordinary members.
+    member, _ = _register(client, "reg-exec", "member@reg-exec.example", role="member")
+    assert client.get("/api/v1/audit", headers=member).status_code == 403
+    assert client.get("/api/v1/admin/jobs", headers=member).status_code == 403
+    assert client.get("/api/v1/audit", headers=admin).status_code == 200
