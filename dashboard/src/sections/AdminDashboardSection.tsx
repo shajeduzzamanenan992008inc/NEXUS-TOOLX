@@ -27,7 +27,43 @@ export function AdminDashboardSection() {
   const [users, setUsers] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
+  const [registrySummary, setRegistrySummary] = useState<any>(null);
+  const [registryLists, setRegistryLists] = useState<{ global: any[]; temporary: any[]; quarantine: any[] }>({
+    global: [],
+    temporary: [],
+    quarantine: [],
+  });
   const [error, setError] = useState('');
+
+  const loadRegistries = async () => {
+    setError('');
+    try {
+      const [summary, globalList, temporaryList, quarantineList] = await Promise.all([
+        apiRequest('/registries/summary'),
+        apiRequest('/registries/global?page_size=25'),
+        apiRequest('/registries/temporary?page_size=25'),
+        apiRequest('/registries/quarantine?page_size=25'),
+      ]);
+      setRegistrySummary(summary);
+      setRegistryLists({
+        global: globalList.items || [],
+        temporary: temporaryList.items || [],
+        quarantine: quarantineList.items || [],
+      });
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const registryAction = async (path: string, body: Record<string, any>) => {
+    setError('');
+    try {
+      await apiRequest(path, { method: 'POST', body: JSON.stringify(body) });
+      await loadRegistries();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const loadUsers = () =>
     apiRequest('/admin/users').then((r) => setUsers(r.items || r || [])).catch((e) => setError(e.message));
@@ -40,6 +76,7 @@ export function AdminDashboardSection() {
     loadUsers();
     loadJobs();
     loadAudit();
+    void loadRegistries();
   }, []);
 
   const triggerBackup = async () => {
@@ -98,15 +135,122 @@ export function AdminDashboardSection() {
       case 'registry':
         return (
           <div>
-            <h3>Global Registry & Scopes</h3>
+            <h3>Three-Registry Structure</h3>
             <p className="muted">
-              Registry scopes: PERSONAL, ORGANIZATION, TEMPORARY, QUARANTINE, GLOBAL_PUBLIC.
-              Global Registry records are independently owned — contributor account deletion does
-              NOT delete published Global Tools. Personal copy removal does not affect other users.
+              <strong>Global Registry</strong> — Verified • Approved • Publicly Available: only fully tested
+              and approved tools are public and executable across tenants.<br />
+              <strong>Temporary Registry</strong> — Pending • AI Limit Paused • Unverified: safe storage for
+              incomplete Global Tool submissions; nothing here is public or executable.<br />
+              <strong>Quarantine Registry</strong> — Failed • Suspicious • Blocked: tools with a security or
+              critical verification failure, rejected submissions, or revoked tools.
             </p>
-            <div className="row">
+            <div className="grid-4" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginBottom: 14 }}>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Global Registry (public)</div>
+                <div className="metric-value">{registrySummary?.global?.total ?? registryLists.global.length}</div>
+                <div className="muted">Verified • Approved • Publicly Available</div>
+              </div>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Temporary Registry</div>
+                <div className="metric-value">{registrySummary?.temporary?.total ?? registryLists.temporary.length}</div>
+                <div className="muted">Pending • AI Limit Paused • Unverified</div>
+              </div>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Quarantine Registry</div>
+                <div className="metric-value">{registrySummary?.quarantine?.total ?? registryLists.quarantine.length}</div>
+                <div className="muted">Failed • Suspicious • Blocked</div>
+              </div>
+            </div>
+            <div className="row" style={{ marginBottom: 14 }}>
+              <button className="btn btn-primary" onClick={() => void loadRegistries()}>Refresh Registries</button>
               <button className="btn" onClick={() => apiRequest('/approvals').then((r) => setAudit(r.items || [])).catch((e) => setError(e.message))}>Review Submissions</button>
             </div>
+
+            <h4>Global Registry ({registryLists.global.length})</h4>
+            {registryLists.global.length === 0 ? (
+              <div className="card muted">No tools are publicly available yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Version</th><th>Trust</th><th>Tests</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {registryLists.global.map((t: any) => (
+                      <tr key={t.id}>
+                        <td><strong>{t.full_name}</strong></td>
+                        <td>{t.version}</td>
+                        <td><span className="badge ok">{t.trust_status}</span></td>
+                        <td>{t.test_status}</td>
+                        <td><span className="badge info">public</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>Temporary Registry ({registryLists.temporary.length})</h4>
+            {registryLists.temporary.length === 0 ? (
+              <div className="card muted">No incomplete Global submissions are stored.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Status</th><th>Reason</th><th>Checkpoint</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {registryLists.temporary.map((s: any) => (
+                      <tr key={s.submission_id || s.tool_id}>
+                        <td><strong>{s.full_name}</strong><div className="muted">{s.version}</div></td>
+                        <td><span className="badge warn">{s.status_label}</span></td>
+                        <td className="muted">{s.failure_reason || '—'}</td>
+                        <td className="muted">
+                          {s.stages_completed}/{s.stages_total}
+                          {s.ai_provider_checkpoint ? ` • ${s.ai_provider_checkpoint}` : ''}
+                        </td>
+                        <td>
+                          {s.submission_id && (
+                            <div className="row">
+                              {s.status === 'READY_FOR_PUBLICATION' && (
+                                <button className="btn btn-primary" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/publish`, { note: 'Approved from dashboard' })}>Publish</button>
+                              )}
+                              {(s.status === 'AI_LIMIT_PAUSED' || s.status === 'PROVIDER_UNAVAILABLE') && (
+                                <button className="btn" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/resume`, {})}>Resume</button>
+                              )}
+                              <button className="btn" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/pause`, { reason: 'AI provider limit reached', provider_checkpoint: 'admin-dashboard' })}>Pause (AI Limit)</button>
+                              <button className="btn btn-danger" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/reject`, { reason: 'Rejected from dashboard' })}>Reject</button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>Quarantine Registry ({registryLists.quarantine.length})</h4>
+            {registryLists.quarantine.length === 0 ? (
+              <div className="card muted">Quarantine Registry is empty.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Category</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {registryLists.quarantine.map((q: any) => (
+                      <tr key={q.submission_id || q.tool_id}>
+                        <td><strong>{q.full_name}</strong><div className="muted">{q.version}</div></td>
+                        <td><span className="badge danger">{q.status_label}</span></td>
+                        <td className="muted">{q.failure_reason || '—'}</td>
+                        <td className="muted">{q.status}</td>
+                        <td>
+                          {!q.is_revoked && (
+                            <button className="btn" onClick={() => void registryAction(`/registries/quarantine/${q.tool_id}/release`, { note: 'Released from dashboard for re-verification' })}>Release to Temporary</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         );
       case 'providers':

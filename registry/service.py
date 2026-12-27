@@ -15,6 +15,7 @@ from core.errors import ConflictError, NotFoundError, ValidationFailureError
 from core.types import TOOL_CATEGORIES, Principal, RegistryScope, ToolSource, TrustStatus, UserRole
 from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
+from registry.registries import RegistryStructureService
 from storage.models import (
     ApprovalRequest,
     ToolDependency,
@@ -66,8 +67,9 @@ class ToolRegistryService:
         if category not in TOOL_CATEGORIES:
             raise ValidationFailureError(f"Unknown category '{category}'. Must be one of the 25 supported categories.")
 
-        # Never auto-publish private tools globally without admin/operator role & explicit approval.
-        if registry_scope == RegistryScope.GLOBAL and principal.role not in {UserRole.ADMIN, UserRole.OPERATOR}:
+        # Direct registration only creates private tools. Tools enter the Global Registry only
+        # through verified publication, and Temporary/Quarantine only through the registry service.
+        if registry_scope in {RegistryScope.GLOBAL, RegistryScope.TEMPORARY, RegistryScope.QUARANTINE}:
             registry_scope = RegistryScope.PERSONAL
 
         in_schema = input_schema or {"type": "object", "properties": {}}
@@ -239,6 +241,9 @@ class ToolRegistryService:
         tool.output_schema = out_s
         tool.trust_status = TrustStatus.UNTRUSTED.value
         tool.test_status = "pending"
+        if tool.registry_scope == RegistryScope.GLOBAL.value:
+            # A published tool with a new version must be re-verified in the Temporary Registry.
+            RegistryStructureService().on_new_version(db, tool)
         record_audit(
             db,
             tenant_id=principal.tenant_id,
@@ -286,6 +291,7 @@ class ToolRegistryService:
         require_tenant_match(principal, tool.tenant_id)
         if tool.trust_status not in {TrustStatus.VERIFIED.value, TrustStatus.APPROVED.value}:
             raise ValidationFailureError("Only VERIFIED or APPROVED tools can be submitted for global promotion.")
+        RegistryStructureService().prepare_promotion(db, principal=principal, tool=tool)
         req = ApprovalRequest(
             tenant_id=principal.tenant_id,
             project_id=tool.project_id,
@@ -310,6 +316,7 @@ class ToolRegistryService:
         require_tenant_match(principal, tool.tenant_id)
         tool.is_revoked = True
         tool.trust_status = TrustStatus.REVOKED.value
+        RegistryStructureService().sync_revoked(db, tool=tool, reason=reason)
         record_audit(
             db,
             tenant_id=principal.tenant_id,
@@ -328,18 +335,10 @@ class ToolRegistryService:
         if tool is None:
             raise NotFoundError(f"Tool '{tool_id}' not found.")
         require_tenant_match(principal, tool.tenant_id)
-        tool.trust_status = TrustStatus.QUARANTINED.value
-        tool.security_status = "quarantined"
-        record_audit(
-            db,
-            tenant_id=principal.tenant_id,
-            actor_id=principal.actor_id,
-            action="tool.quarantine",
-            resource_type="tool",
-            resource_id=tool.id,
-            details={"reason": reason},
+        RegistryStructureService().quarantine(
+            db, principal=principal, tool_id=tool_id, category="failed", reason=reason
         )
-        db.flush()
+        db.refresh(tool)
         return tool
 
     def find_duplicates(self, db: Session, tenant_id: str) -> list[dict[str, Any]]:
@@ -438,7 +437,7 @@ class ToolRegistryService:
                 schema_groups[schema_key] = []
             schema_groups[schema_key].append(tool)
 
-        for schema_key, group in schema_groups.items():
+        for _schema_key, group in schema_groups.items():
             if len(group) > 1:
                 # Same input schema structure - check if they're truly different
                 descriptions = set(t.description for t in group)

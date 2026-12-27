@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 import jwt
@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.config import get_settings
-from core.errors import AuthenticationError, AuthorizationError, ConflictError
+from core.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError
 from core.types import AutonomyLevel, Principal, UserRole, utc_now
 from execution.permissions.audit import record_audit, record_security_event
 from execution.permissions.rbac import default_scopes_for_role
@@ -293,8 +293,13 @@ def authenticate_api_key(db: Session, raw_key: str) -> Principal:
     key = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest))
     if key is None or key.is_revoked:
         raise AuthenticationError("Invalid or revoked API key.")
-    if key.expires_at is not None and key.expires_at < utc_now():
-        raise AuthenticationError("API key has expired.")
+    if key.expires_at is not None:
+        expires_at = key.expires_at
+        if expires_at.tzinfo is None:
+            # SQLite returns naive datetimes; stored values are UTC.
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at < utc_now():
+            raise AuthenticationError("API key has expired.")
     key.last_used_at = utc_now()
 
     actor_type = "agent" if key.agent_id else "user"
@@ -322,3 +327,27 @@ def authenticate_api_key(db: Session, raw_key: str) -> Principal:
         scopes=list(key.scopes),
         autonomy_level=autonomy,
     )
+
+
+def revoke_api_key(db: Session, *, principal: Principal, key_id: str) -> ApiKey:
+    """Revoke an API key. Admins may revoke any key in their tenant; others only their own."""
+    key = db.get(ApiKey, key_id)
+    if key is None:
+        raise NotFoundError(f"API key '{key_id}' not found.")
+    if key.tenant_id != principal.tenant_id:
+        raise AuthorizationError("Cross-tenant access denied.")
+    if principal.role != UserRole.ADMIN and key.user_id != principal.actor_id and key.agent_id != principal.actor_id:
+        raise AuthorizationError("You can revoke only your own API keys.")
+    if not key.is_revoked:
+        key.is_revoked = True
+        record_audit(
+            db,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.actor_id,
+            action="api_key.revoke",
+            resource_type="api_key",
+            resource_id=key.id,
+            details={"prefix": key.key_prefix},
+        )
+        db.flush()
+    return key

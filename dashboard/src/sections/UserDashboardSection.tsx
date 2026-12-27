@@ -29,8 +29,8 @@ export function UserDashboardSection() {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [chatMessage, setChatMessage] = useState('');
-  const [chatHistory, setChatHistory] = useState<Array<{role: string, content: string}>>([]);
-  const [isThinking, setIsThinking] = useState(false);
+  const [chatHistory] = useState<Array<{role: string, content: string}>>([]);
+  const [isThinking] = useState(false);
 
   // Load initial data
   useEffect(() => {

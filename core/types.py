@@ -39,6 +39,23 @@ class RegistryScope(StrEnum):
     PERSONAL = "personal"
     PROJECT = "project"
     GLOBAL = "global"
+    TEMPORARY = "temporary"
+    QUARANTINE = "quarantine"
+
+
+class TemporaryRegistryStatus(StrEnum):
+    """Status values stored in the Temporary Registry table."""
+
+    PENDING_VERIFICATION = "PENDING_VERIFICATION"
+    AI_LIMIT_PAUSED = "AI_LIMIT_PAUSED"
+    PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
+    TESTING_IN_PROGRESS = "TESTING_IN_PROGRESS"
+    VERIFICATION_BLOCKED = "VERIFICATION_BLOCKED"
+    READY_FOR_PUBLICATION = "READY_FOR_PUBLICATION"
+    SECURITY_FAILED = "SECURITY_FAILED"
+    VERIFICATION_FAILED = "VERIFICATION_FAILED"
+    REJECTED = "REJECTED"
+    APPROVED = "APPROVED"
 
 
 class TrustStatus(StrEnum):

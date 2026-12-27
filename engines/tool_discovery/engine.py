@@ -12,12 +12,28 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from core.types import TOOL_CATEGORIES, Principal
+from core.types import TOOL_CATEGORIES, Principal, RegistryScope, UserRole
+from execution.permissions.rbac import require_role
+from registry.registries import global_eligibility_clause, registry_of
 from storage.models import ToolRegistryRecord
+
+_RESTRICTED_SCOPES = {RegistryScope.TEMPORARY.value, RegistryScope.QUARANTINE.value}
 
 
 def _tokenize(text: str) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 2]
+
+
+def _visibility_for(principal: Principal) -> Any:
+    """Own private tools plus publicly available Global Registry tools only.
+
+    Temporary Registry and Quarantine Registry tools never appear in normal discovery.
+    """
+    own_private = and_(
+        ToolRegistryRecord.tenant_id == principal.tenant_id,
+        ToolRegistryRecord.registry_scope.in_([RegistryScope.PERSONAL.value, RegistryScope.PROJECT.value]),
+    )
+    return or_(own_private, global_eligibility_clause())
 
 
 class UniversalToolDiscoveryEngine:
@@ -40,14 +56,12 @@ class UniversalToolDiscoveryEngine:
         page = max(page, 1)
         page_size = min(max(page_size, 1), 200)
 
-        # Tenant isolation: own tenant records OR approved global records.
-        visibility = or_(
-            ToolRegistryRecord.tenant_id == principal.tenant_id,
-            and_(
-                ToolRegistryRecord.registry_scope == "global",
-                ToolRegistryRecord.trust_status == "APPROVED",
-            ),
-        )
+        # Tenant isolation: own private tools plus publicly available Global Registry tools.
+        if scope in _RESTRICTED_SCOPES:
+            require_role(principal, {UserRole.ADMIN, UserRole.OPERATOR})
+            visibility = ToolRegistryRecord.tenant_id == principal.tenant_id
+        else:
+            visibility = _visibility_for(principal)
         filters = [visibility]
         if category:
             filters.append(ToolRegistryRecord.category == category)
@@ -97,13 +111,7 @@ class UniversalToolDiscoveryEngine:
     def recommend(self, db: Session, *, principal: Principal, intent: str, limit: int = 5) -> list[dict[str, Any]]:
         """Score non-benchmark visible tools against a task intent description."""
         tokens = set(_tokenize(intent))
-        visibility = or_(
-            ToolRegistryRecord.tenant_id == principal.tenant_id,
-            and_(
-                ToolRegistryRecord.registry_scope == "global",
-                ToolRegistryRecord.trust_status == "APPROVED",
-            ),
-        )
+        visibility = _visibility_for(principal)
         candidates = list(
             db.scalars(
                 select(ToolRegistryRecord)
@@ -128,13 +136,7 @@ class UniversalToolDiscoveryEngine:
         return [{**self.serialize(t), "relevance_score": s} for s, t in scored[:limit]]
 
     def category_summary(self, db: Session, *, principal: Principal, include_benchmark: bool = False) -> list[dict[str, Any]]:
-        visibility = or_(
-            ToolRegistryRecord.tenant_id == principal.tenant_id,
-            and_(
-                ToolRegistryRecord.registry_scope == "global",
-                ToolRegistryRecord.trust_status == "APPROVED",
-            ),
-        )
+        visibility = _visibility_for(principal)
         filters = [visibility]
         if not include_benchmark:
             filters.append(ToolRegistryRecord.is_benchmark.is_(False))
@@ -153,6 +155,7 @@ class UniversalToolDiscoveryEngine:
             "tenant_id": tool.tenant_id,
             "project_id": tool.project_id,
             "registry_scope": tool.registry_scope,
+            "registry": registry_of(tool),
             "namespace": tool.namespace,
             "name": tool.name,
             "full_name": f"{tool.namespace}.{tool.name}",

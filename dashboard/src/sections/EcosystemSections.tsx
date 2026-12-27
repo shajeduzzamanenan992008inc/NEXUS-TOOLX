@@ -36,7 +36,7 @@ export function ToolRegistrySection() {
 
   return (
     <div className="card">
-      <h3>Three-Level Tool Registry ({data.total} live tools)</h3>
+      <h3>Tool Registry ({data.total} discoverable tools)</h3>
       {error && <div className="alert alert-error">{error}</div>}
       <div className="row" style={{ marginBottom: 14 }}>
         <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Search tools..." value={q} onChange={(e) => setQ(e.target.value)} />
@@ -48,12 +48,12 @@ export function ToolRegistrySection() {
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Tool</th><th>Scope</th><th>Category</th><th>Trust</th><th>Usage</th><th>Action</th></tr></thead>
+          <thead><tr><th>Tool</th><th>Registry</th><th>Category</th><th>Trust</th><th>Usage</th><th>Action</th></tr></thead>
           <tbody>
             {data.items.map((t: any) => (
               <tr key={t.id}>
                 <td><strong>{t.full_name}</strong><div className="muted">{t.description}</div></td>
-                <td><span className="badge info">{t.registry_scope}</span></td>
+                <td><span className="badge info">{t.registry === 'global' ? 'Global' : t.registry_scope}</span></td>
                 <td className="muted">{t.category}</td>
                 <td><span className={`badge ${t.trust_status === 'APPROVED' ? 'ok' : t.trust_status === 'UNTRUSTED' ? 'warn' : 'info'}`}>{t.trust_status}</span></td>
                 <td>{t.usage_count}</td>
