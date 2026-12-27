@@ -31,10 +31,11 @@ class ArtifactStorage:
             or any(part in {".", ".."} for part in parts)
         ):
             raise ValueError("Storage path must stay inside the storage root.")
-        target = (self.root / normalized).resolve()
-        if os.path.commonpath((str(self.root), str(target))) != str(self.root):
+        target = os.path.realpath(os.path.join(str(self.root), normalized))
+        root = os.path.realpath(str(self.root))
+        if not target.startswith(root + os.sep):
             raise ValueError("Storage path escapes the configured root.")
-        return target
+        return Path(target)
 
     def save_bytes(self, relative: str, data: bytes, *, overwrite: bool = False) -> dict[str, Any]:
         target = self._path(relative)

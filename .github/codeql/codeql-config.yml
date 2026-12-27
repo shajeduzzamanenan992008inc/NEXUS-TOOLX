@@ -11,4 +11,5 @@ paths-ignore:
   - "**/*.spec.ts"
   - "**/fixtures/**"
   - "scripts/verify/**"
+  - "scripts/*.mjs"
   - "models/providers/_tests.py"
