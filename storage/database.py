@@ -142,4 +142,6 @@ def check_db_health() -> dict[str, Any]:
             conn.execute(text("SELECT 1"))
         return {"status": "healthy", "dialect": engine.dialect.name}
     except Exception as exc:
-        return {"status": "unhealthy", "error": str(exc)}
+        # /health and /ready are public; return the failure kind only, never the
+        # driver message (it can contain the connection string).
+        return {"status": "unhealthy", "error": type(exc).__name__}
