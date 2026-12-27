@@ -34,6 +34,7 @@ import time
 import contextlib
 from importlib.util import find_spec
 from typing import Any, AsyncIterator, Optional
+from urllib.parse import urlparse
 
 from .base import DEFAULT_CAPS, Field, FunctionCall
 
@@ -167,6 +168,14 @@ CATALOG = (
      "note": "type the address yourself", "local": None,
      "values": {}},
 )
+
+
+def _is_google_host(base: str) -> bool:
+    """Compare the parsed host, not a substring of the whole URL."""
+    try:
+        return urlparse(base).hostname == "generativelanguage.googleapis.com"
+    except ValueError:
+        return False
 
 
 def _normalise(url: str) -> str:
@@ -360,7 +369,7 @@ class OpenAICompatLLM:
         self.base = _normalise(cfg.get("base_url") or "")
         self.model = (cfg.get("model") or "").strip()
         self.key = (cfg.get("api_key") or "").strip()
-        if not self.key and "generativelanguage.googleapis.com" in self.base:
+        if not self.key and _is_google_host(self.base):
             # The Gemini entry needs no second key: the one Gemini Live already
             # uses is the natural choice, and a different key pasted here is how
             # a free-tier project ends up behind a paid one (20 requests a day).
@@ -430,7 +439,7 @@ class OpenAICompatLLM:
             body["tool_choice"] = "auto"
         if temperature is not None:
             body["temperature"] = temperature
-        if "generativelanguage.googleapis.com" in self.base and "flash" in self.model:
+        if _is_google_host(self.base) and "flash" in self.model:
             # Gemini 3 Flash models think before every answer unless told not
             # to, which is most of their wait in a spoken turn. Measured
             # 2026-11-04: 3.5-flash first word ~2.4 s -> ~1.6 s at "low";
@@ -541,7 +550,7 @@ class OpenAICompatLLM:
     async def _open_stream(self, cl, body: dict):
         """POST the streaming request; on Gemini, step past a model that is
         out of quota or overloaded before anything has been said."""
-        gemini = "generativelanguage.googleapis.com" in self.base
+        gemini = _is_google_host(self.base)
         models = self._gemini_order() if gemini else [body.get("model")]
         last = ""
         for model in models:

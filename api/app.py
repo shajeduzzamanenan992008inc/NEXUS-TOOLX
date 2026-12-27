@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -1175,10 +1176,12 @@ def create_app() -> FastAPI:
                 return JSONResponse(status_code=404, content={"error": "not_found", "message": "API endpoint not found."})
             if full_path in {"docs", "redoc", "openapi.json"} or full_path.startswith("docs/"):
                 return JSONResponse(status_code=404, content={"error": "not_found", "message": "API documentation is disabled."})
-            target = (dist_dir / full_path).resolve()
-            # Use is_relative_to (not string prefix): prevents sibling-prefix traversal.
-            if full_path and target.is_file() and target.is_relative_to(dist_dir):
-                return FileResponse(str(target))
+            root = os.path.realpath(str(dist_dir))
+            target = os.path.realpath(os.path.join(root, full_path))
+            # The real path must sit under the dist root; a prefix check alone
+            # would let a sibling directory through.
+            if full_path and os.path.isfile(target) and target.startswith(root + os.sep):
+                return FileResponse(target)
             return FileResponse(str(dist_dir / "index.html"))
 
     return app
