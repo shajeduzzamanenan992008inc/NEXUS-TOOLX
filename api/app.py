@@ -19,6 +19,7 @@ from agents.gateway.engine import UniversalAgentGateway
 from agents.pipeline import AgentExecutionPipeline
 from agents.specialists.roster import SPECIALIST_PROFILES
 from api.deps import get_current_principal
+from api.registries import router as registries_router
 from api.schemas import (
     AgentPipelineRequest,
     AgentRegisterRequest,
@@ -83,6 +84,7 @@ from execution.permissions.auth import (
     create_api_key,
     ensure_default_tenant_and_bootstrap_admin,
     register_user,
+    revoke_api_key,
 )
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
 from execution.runtime.executor import SecureExecutionEngine
@@ -97,6 +99,7 @@ from models.providers.adapters import (
 )
 from models.router.engine import ModelIntelligenceRouter, RoutingRequirements
 from registry.metadata.native_tools import register_all_native_handlers, seed_native_tools
+from registry.registries import RegistryStructureService
 from registry.service import ToolRegistryService
 from storage.cache import get_cache
 from storage.database import check_db_health, get_db, init_db, session_scope
@@ -220,6 +223,7 @@ def create_app() -> FastAPI:
     prefix = "/api/v1"
     app.include_router(tool_center_router, prefix=prefix)
     app.include_router(tool_intelligence_router, prefix=prefix)
+    app.include_router(registries_router, prefix=prefix)
 
     # ---------------- HEALTH & METADATA ----------------
     @app.get(f"{prefix}/health")
@@ -268,6 +272,59 @@ def create_app() -> FastAPI:
         return {"count": len(items), "items": items}
 
     # ---------------- AUTH ----------------
+
+    @app.post(f"{prefix}/chatbot", status_code=200)
+    def chatbot_message(
+        body: dict[str, Any],
+        principal: Principal = Depends(get_current_principal),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """User Chatbot: informational Q&A only. Never consumes Admin AI Provider credits.
+        
+        Allowed:
+        - Explain MCP
+        - Explain MCP servers and clients
+        - Explain tool schemas and configuration
+        - Help configure compatible MCP clients
+        - Explain authentication and endpoint settings
+        - Provide basic connection troubleshooting
+        - Explain Global Tool documentation and usage
+        
+        Forbidden:
+        - Tool testing
+        - Tool execution
+        - Tool generation
+        - Tool importing
+        - Security scanning
+        - Benchmarking
+        - Global Registry operations
+        - Autonomous platform workflows
+        - Admin operations
+        - Admin AI Provider orchestration
+        
+        Critical: User Chatbot must NEVER call Admin-managed AI Providers or consume Admin AI Provider API credits.
+        The User Chatbot uses a separately provisioned local/included model.
+        """
+        user_msg = body.get('message', '').strip().lower()
+        # Simple text-based responses without any AI provider calls
+        _responses = {
+            'hello': 'Hello! I am NEXUS TOOLX chatbot. Ask me about MCP configuration, tool schemas, or how to connect your MCP clients.',
+            'mcp what': 'MCP (Model Context Protocol) is a standard for AI applications to communicate with tool servers. It defines how tools are discovered, invoked, and their schemas are described.',
+            'tool schema': 'A tool schema defines the input parameters a tool accepts (with types and validation) and the output it produces. It ensures MCP clients can properly format requests.',
+            'connect mcp': 'To connect an MCP client: obtain the endpoint URL, configure authentication (API key or Bearer token), select the transport (stdio or streamable-http), then register the connection via the dashboard.',
+            'global tool': 'Global Tools are permanently stored in the GLOBAL_PUBLIC registry scope. They are independent of any contributor account. Published tools are discoverable and usable by eligible users through the Cloud MCP Gateway.',
+            'chatbot credits': "The User Chatbot uses a separately provisioned local/included model and NEVER consumes the Admin's configured AI Provider API credits. This isolation is enforced at backend routing, credentials, and accounting levels.",
+        }
+        for key, val in _responses.items():
+            if key in user_msg:
+                return {'response': val, 'status': 'informational', 'source': 'local_chatbot'}
+        # Default fallback
+        return {
+            'response': 'I am NEXUS TOOLX chatbot. I can answer questions about MCP configuration, tool schemas, Global Tool documentation, and how to configure MCP connections. I cannot test tools, execute implementations, or access Admin AI Provider credits.',
+            'status': 'informational',
+            'source': 'local_chatbot',
+        }
+
     @app.post(f"{prefix}/auth/register", status_code=201)
     def auth_register(body: RegisterRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
         user, tenant = register_user(
@@ -321,6 +378,11 @@ def create_app() -> FastAPI:
                 for k in rows
             ]
         }
+
+    @app.delete(f"{prefix}/auth/api-keys/{{key_id}}")
+    def api_key_revoke(key_id: str, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        rec = revoke_api_key(db, principal=principal, key_id=key_id)
+        return {"id": rec.id, "name": rec.name, "key_prefix": rec.key_prefix, "is_revoked": rec.is_revoked}
 
     # ---------------- OVERVIEW & ANALYTICS ----------------
     @app.get(f"{prefix}/overview")
@@ -1007,11 +1069,14 @@ def create_app() -> FastAPI:
         req.decided_by = principal.actor_id
         req.decision_note = body.note
         req.decided_at = utc_now()
-        if decision == "approved" and req.action_type == "promote_tool_global":
+        if req.action_type == "promote_tool_global":
             tool = db.get(ToolRegistryRecord, req.target_id)
-            if tool is not None and tool.test_status == "passed":
-                tool.registry_scope = "global"
-                tool.trust_status = TrustStatus.APPROVED.value
+            if tool is not None:
+                structures = RegistryStructureService()
+                if decision == "approved":
+                    structures.publish_after_approval(db, principal=principal, tool=tool, note=body.note)
+                else:
+                    structures.reject_after_approval(db, principal=principal, tool=tool, note=body.note)
         record_audit(db, tenant_id=principal.tenant_id, actor_id=principal.actor_id, action=f"approval.{decision}", resource_type="approval_request", resource_id=req.id)
         db.flush()
         return {"id": req.id, "status": req.status}

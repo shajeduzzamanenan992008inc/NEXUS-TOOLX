@@ -4,6 +4,10 @@ NEXUS TOOLX exposes an official MCP v2 server (`mcp==2.4.1`) over `stdio` and
 `streamable-http`, and includes a federation client for connecting external MCP
 servers through the same SDK.
 
+For automated client detection, backup, approval and configuration, use the
+installer CLI: see [Lightweight Installer & Cloud Connection](install.md)
+(`main.py setup`, `status`, `doctor`, `uninstall`).
+
 ## Verified compatibility status
 
 | Target | Transport | Status | Evidence |

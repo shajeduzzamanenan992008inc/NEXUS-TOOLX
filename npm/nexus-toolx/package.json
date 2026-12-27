@@ -1,0 +1,21 @@
+{
+  "name": "nexus-toolx",
+  "version": "1.0.0-rc.1",
+  "description": "Lightweight local installer and CLI for NEXUS TOOLX (delegates to the Python package in a NEXUS TOOLX checkout)",
+  "license": "MIT",
+  "bin": {
+    "nexus-toolx": "bin/nexus-toolx.js"
+  },
+  "files": [
+    "bin/nexus-toolx.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "win32",
+    "linux",
+    "darwin"
+  ]
+}

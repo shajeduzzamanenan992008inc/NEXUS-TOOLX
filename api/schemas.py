@@ -231,6 +231,43 @@ class ApprovalDecisionRequest(BaseModel):
     note: str = ""
 
 
+class RegistrySubmitRequest(BaseModel):
+    tool_id: str = Field(min_length=1)
+    status: str | None = None
+    reason: str = ""
+    ai_provider_checkpoint: str | None = None
+    checkpoint_data: dict[str, Any] | None = None
+
+
+class RegistryPauseRequest(BaseModel):
+    reason: str = "AI provider limit reached"
+    provider_checkpoint: str | None = None
+    provider_unavailable: bool = False
+
+
+class RegistryVerifyRequest(BaseModel):
+    passed: bool
+    critical_failure: bool = False
+    suspicious: bool = False
+    reason: str = ""
+    score: float | None = None
+    stages_completed: int | None = Field(default=None, ge=0, le=22)
+
+
+class RegistryNoteRequest(BaseModel):
+    note: str = ""
+
+
+class RegistryRejectRequest(BaseModel):
+    reason: str = "Rejected during review."
+
+
+class RegistryQuarantineRequest(BaseModel):
+    tool_id: str = Field(min_length=1)
+    category: str = "failed"
+    reason: str = ""
+
+
 class ImprovementCreateRequest(BaseModel):
     category: str
     title: str

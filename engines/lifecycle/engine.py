@@ -10,9 +10,10 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from core.errors import NotFoundError, ValidationFailureError
-from core.types import Principal, TrustStatus, UserRole
+from core.types import Principal, RegistryScope, TrustStatus, UserRole
 from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_role, require_tenant_match
+from registry.registries import RegistryStructureService
 from storage.models import ToolRegistryRecord
 
 ALLOWED_TRANSITIONS: dict[TrustStatus, set[TrustStatus]] = {
@@ -59,6 +60,16 @@ class ToolLifecycleEngine:
             tool.security_status = "verified"
         elif target_status == TrustStatus.QUARANTINED:
             tool.security_status = "quarantined"
+
+        structures = RegistryStructureService()
+        if target_status == TrustStatus.QUARANTINED:
+            structures.quarantine_after_lifecycle(db, principal=principal, tool=tool, note=note)
+        elif target_status == TrustStatus.APPROVED and tool.registry_scope == RegistryScope.TEMPORARY.value:
+            structures.publish_after_approval(db, principal=principal, tool=tool, note=note)
+        elif target_status == TrustStatus.REVOKED:
+            structures.sync_revoked(db, tool=tool, reason=note)
+        elif current == TrustStatus.QUARANTINED and target_status == TrustStatus.ANALYZED:
+            structures.release_after_lifecycle(db, principal=principal, tool=tool, note=note)
 
         record_audit(
             db,

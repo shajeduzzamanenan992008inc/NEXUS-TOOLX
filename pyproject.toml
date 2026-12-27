@@ -60,6 +60,7 @@ include = [
     "storage*",
     "api*",
     "integrations*",
+    "nexus_installer*",
 ]
 
 [tool.pytest.ini_options]

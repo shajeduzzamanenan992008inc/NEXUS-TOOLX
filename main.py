@@ -1,4 +1,8 @@
-"""Unified CLI entrypoint for NEXUS TOOLX (API, MCP server, worker, DB init, seed, benchmark)."""
+"""Unified CLI entrypoint for NEXUS TOOLX (API, MCP server, worker, DB init, seed, benchmark).
+
+Heavy modules (FastAPI/uvicorn, MCP SDK, storage) are imported lazily inside the
+command that needs them, so the installer and status commands stay lightweight.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +10,17 @@ import argparse
 import json
 import sys
 
-import uvicorn
-
 from core.config import get_settings
 from core.logging_utils import configure_logging
-from execution.permissions.auth import ensure_default_tenant_and_bootstrap_admin
-from integrations.mcp_server import run_mcp_server
-from models.capability_profiles.defaults import seed_default_providers
-from registry.metadata.native_tools import seed_native_tools
-from storage.database import init_db, session_scope
-from workers.worker import run_worker_loop
+from core.version import __version__
 
 
 def _cmd_init_db() -> None:
+    from execution.permissions.auth import ensure_default_tenant_and_bootstrap_admin
+    from models.capability_profiles.defaults import seed_default_providers
+    from registry.metadata.native_tools import seed_native_tools
+    from storage.database import init_db, session_scope
+
     init_db()
     with session_scope() as db:
         tenant = ensure_default_tenant_and_bootstrap_admin(db)
@@ -52,6 +54,7 @@ def cli(argv: list[str] | None = None) -> int:
     configure_logging(settings.log_level)
 
     parser = argparse.ArgumentParser(prog="nexus-toolx", description="NEXUS TOOLX Unified Intelligence Infrastructure CLI")
+    parser.add_argument("--version", action="version", version=f"nexus-toolx {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     api_p = sub.add_parser("api", help="Run the FastAPI REST Gateway and Dashboard server")
@@ -67,6 +70,13 @@ def cli(argv: list[str] | None = None) -> int:
     sub.add_parser("worker", help="Run the background job worker loop")
     sub.add_parser("init-db", help="Initialize database schema and seed verified native tools/providers")
 
+    # Lightweight local installer, agent configuration and cloud connection commands.
+    from nexus_installer.cli import INSTALLER_COMMANDS
+    from nexus_installer.cli import add_parsers as add_installer_parsers
+    from nexus_installer.cli import dispatch as dispatch_installer
+
+    add_installer_parsers(sub)
+
     audit_p = sub.add_parser("integration-audit", help="Run the automated architecture consistency audit (mission 21 §19)")
     health_p = sub.add_parser("integration-health", help="Run the unified integration health summary (mission 21 §18)")
     itest_p = sub.add_parser("integration-test", help="Run the end-to-end integration workflow (mission 21 §17)")
@@ -80,18 +90,26 @@ def cli(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "api":
+        import uvicorn
+
         uvicorn.run("api.app:app", host=args.host, port=args.port, reload=args.reload)
         return 0
     if args.command == "mcp":
+        from integrations.mcp_server import run_mcp_server
+
         run_mcp_server(args.transport, host=args.host, port=args.port)
         return 0
     if args.command == "worker":
         _cmd_init_db()
+        from workers.worker import run_worker_loop
+
         run_worker_loop()
         return 0
     if args.command == "init-db":
         _cmd_init_db()
         return 0
+    if args.command in INSTALLER_COMMANDS:
+        return dispatch_installer(args)
     if args.command in {"integration-audit", "integration-health", "integration-test"}:
         _cmd_init_db()
         from integrations.audit import (

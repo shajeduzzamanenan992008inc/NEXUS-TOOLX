@@ -50,10 +50,23 @@ Production builds (`npm run build`) are served automatically by FastAPI from `da
 .\.venv\Scripts\python.exe main.py benchmark --count 10500
 ```
 
+### 4. Lightweight Installer CLI (local bridge + agent setup)
+```powershell
+.\.venv\Scripts\python.exe main.py setup --dry-run
+.\.venv\Scripts\python.exe main.py setup
+.\.venv\Scripts\python.exe main.py status
+.\.venv\Scripts\python.exe main.py doctor
+```
+Commands: `setup`, `status`, `connect`, `disconnect`, `doctor`, `update`,
+`uninstall`, `bridge`. The `npx nexus-toolx setup` npm launcher is in
+`npm/nexus-toolx/`; it is not published to the npm registry yet. See
+[Lightweight Installer & Cloud Connection](docs/install.md) for details.
+
 ## Documentation
 - [Architecture Map](docs/architecture.md)
 - [Security & Trust Lifecycle](docs/security.md)
 - [MCP Client Configuration & Compatibility](docs/mcp_clients.md)
+- [Lightweight Installer & Cloud Connection](docs/install.md)
 - [Configuration, Database & Deployment](docs/configuration.md)
 - [Developer Guide (Agents, Tools, Workflows, Tests)](docs/development.md)
 - [API Reference](docs/api.md)

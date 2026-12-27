@@ -1,258 +1,359 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 
+type AdminSectionId =
+  | 'users'
+  | 'tools'
+  | 'registry'
+  | 'providers'
+  | 'verification'
+  | 'harvester'
+  | 'security'
+  | 'audit';
+
+const ADMIN_TABS: { id: AdminSectionId; label: string }[] = [
+  { id: 'users', label: 'User Management' },
+  { id: 'tools', label: 'Tool Management' },
+  { id: 'registry', label: 'Global Registry' },
+  { id: 'providers', label: 'AI Providers' },
+  { id: 'verification', label: 'Verification' },
+  { id: 'harvester', label: 'Harvester' },
+  { id: 'security', label: 'Security' },
+  { id: 'audit', label: 'Audit' },
+];
+
 export function AdminDashboardSection() {
-  const [section, setSection] = useState<'users' | 'tools' | 'registry' | 'providers' | 'verification' | 'harvester' | 'security' | 'audit'>('tools');
-  const [data, setData] = useState<any>(null);
+  const [section, setSection] = useState<AdminSectionId>('users');
+  const [users, setUsers] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [audit, setAudit] = useState<any[]>([]);
+  const [registrySummary, setRegistrySummary] = useState<any>(null);
+  const [registryLists, setRegistryLists] = useState<{ global: any[]; temporary: any[]; quarantine: any[] }>({
+    global: [],
+    temporary: [],
+    quarantine: [],
+  });
   const [error, setError] = useState('');
 
+  const loadRegistries = async () => {
+    setError('');
+    try {
+      const [summary, globalList, temporaryList, quarantineList] = await Promise.all([
+        apiRequest('/registries/summary'),
+        apiRequest('/registries/global?page_size=25'),
+        apiRequest('/registries/temporary?page_size=25'),
+        apiRequest('/registries/quarantine?page_size=25'),
+      ]);
+      setRegistrySummary(summary);
+      setRegistryLists({
+        global: globalList.items || [],
+        temporary: temporaryList.items || [],
+        quarantine: quarantineList.items || [],
+      });
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const registryAction = async (path: string, body: Record<string, any>) => {
+    setError('');
+    try {
+      await apiRequest(path, { method: 'POST', body: JSON.stringify(body) });
+      await loadRegistries();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const loadUsers = () =>
+    apiRequest('/admin/users').then((r) => setUsers(r.items || r || [])).catch((e) => setError(e.message));
+  const loadJobs = () =>
+    apiRequest('/admin/jobs').then((r) => setJobs(r.items || r || [])).catch((e) => setError(e.message));
+  const loadAudit = () =>
+    apiRequest('/audit?limit=30').then((r) => setAudit(r.items || [])).catch((e) => setError(e.message));
+
   useEffect(() => {
-    Promise.all([
-      apiRequest('/admin/jobs/backup'),
-      apiRequest('/audit?limit=30'),
-    ]).then(([backup, audit]) => {
-      setData({ backup, audit: audit.items || [] });
-    }).catch((e) => setError(e.message));
+    loadUsers();
+    loadJobs();
+    loadAudit();
+    void loadRegistries();
   }, []);
 
-  const switchSection = (sec: string) => setSection(sec);
+  const triggerBackup = async () => {
+    setError('');
+    try {
+      await apiRequest('/admin/jobs/backup', { method: 'POST' });
+      await loadJobs();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
-  const renderUsers = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>User Management</h3>
-        <p>View all users, create and edit accounts, suspend and reactivate accounts, manage account permissions and workspace access, review account activity, delete accounts under platform policy, and maintain account-related audit history.</p>
+  const renderContent = () => {
+    switch (section) {
+      case 'users':
+        return (
+          <div>
+            <h3>User Management ({users.length})</h3>
+            {users.length === 0 ? (
+              <div className="card muted">No users found or /admin/users unavailable.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Email</th><th>Display Name</th><th>Role</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {users.map((u: any) => (
+                      <tr key={u.id}>
+                        <td>{u.email}</td>
+                        <td>{u.display_name}</td>
+                        <td><span className="badge info">{u.role}</span></td>
+                        <td><span className={`badge ${u.is_active ? 'ok' : 'warn'}`}>{u.is_active ? 'active' : 'suspended'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      case 'tools':
+        return (
+          <div>
+            <h3>Complete Tool Management</h3>
+            <p className="muted">
+              Admin operations: import/export, edit, delete, restore, approve/reject submissions,
+              publish/unpublish global tools, quarantine/release, version and dependency management,
+              provenance and license inspection, availability and access policies.
+              Every operation is authorized server-side; frontend visibility is not a security boundary.
+            </p>
+            <div className="row">
+              <button className="btn" onClick={() => apiRequest('/tools?scope=global').then((r) => console.log(r)).catch((e) => setError(e.message))}>List Global Tools</button>
+              <button className="btn" onClick={() => apiRequest('/tools/duplicates').then((r) => console.log(r)).catch((e) => setError(e.message))}>Scan Duplicates</button>
+            </div>
+          </div>
+        );
+      case 'registry':
+        return (
+          <div>
+            <h3>Three-Registry Structure</h3>
+            <p className="muted">
+              <strong>Global Registry</strong> — Verified • Approved • Publicly Available: only fully tested
+              and approved tools are public and executable across tenants.<br />
+              <strong>Temporary Registry</strong> — Pending • AI Limit Paused • Unverified: safe storage for
+              incomplete Global Tool submissions; nothing here is public or executable.<br />
+              <strong>Quarantine Registry</strong> — Failed • Suspicious • Blocked: tools with a security or
+              critical verification failure, rejected submissions, or revoked tools.
+            </p>
+            <div className="grid-4" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginBottom: 14 }}>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Global Registry (public)</div>
+                <div className="metric-value">{registrySummary?.global?.total ?? registryLists.global.length}</div>
+                <div className="muted">Verified • Approved • Publicly Available</div>
+              </div>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Temporary Registry</div>
+                <div className="metric-value">{registrySummary?.temporary?.total ?? registryLists.temporary.length}</div>
+                <div className="muted">Pending • AI Limit Paused • Unverified</div>
+              </div>
+              <div className="card" style={{ margin: 0 }}>
+                <div className="muted">Quarantine Registry</div>
+                <div className="metric-value">{registrySummary?.quarantine?.total ?? registryLists.quarantine.length}</div>
+                <div className="muted">Failed • Suspicious • Blocked</div>
+              </div>
+            </div>
+            <div className="row" style={{ marginBottom: 14 }}>
+              <button className="btn btn-primary" onClick={() => void loadRegistries()}>Refresh Registries</button>
+              <button className="btn" onClick={() => apiRequest('/approvals').then((r) => setAudit(r.items || [])).catch((e) => setError(e.message))}>Review Submissions</button>
+            </div>
+
+            <h4>Global Registry ({registryLists.global.length})</h4>
+            {registryLists.global.length === 0 ? (
+              <div className="card muted">No tools are publicly available yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Version</th><th>Trust</th><th>Tests</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {registryLists.global.map((t: any) => (
+                      <tr key={t.id}>
+                        <td><strong>{t.full_name}</strong></td>
+                        <td>{t.version}</td>
+                        <td><span className="badge ok">{t.trust_status}</span></td>
+                        <td>{t.test_status}</td>
+                        <td><span className="badge info">public</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>Temporary Registry ({registryLists.temporary.length})</h4>
+            {registryLists.temporary.length === 0 ? (
+              <div className="card muted">No incomplete Global submissions are stored.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Status</th><th>Reason</th><th>Checkpoint</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {registryLists.temporary.map((s: any) => (
+                      <tr key={s.submission_id || s.tool_id}>
+                        <td><strong>{s.full_name}</strong><div className="muted">{s.version}</div></td>
+                        <td><span className="badge warn">{s.status_label}</span></td>
+                        <td className="muted">{s.failure_reason || '—'}</td>
+                        <td className="muted">
+                          {s.stages_completed}/{s.stages_total}
+                          {s.ai_provider_checkpoint ? ` • ${s.ai_provider_checkpoint}` : ''}
+                        </td>
+                        <td>
+                          {s.submission_id && (
+                            <div className="row">
+                              {s.status === 'READY_FOR_PUBLICATION' && (
+                                <button className="btn btn-primary" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/publish`, { note: 'Approved from dashboard' })}>Publish</button>
+                              )}
+                              {(s.status === 'AI_LIMIT_PAUSED' || s.status === 'PROVIDER_UNAVAILABLE') && (
+                                <button className="btn" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/resume`, {})}>Resume</button>
+                              )}
+                              <button className="btn" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/pause`, { reason: 'AI provider limit reached', provider_checkpoint: 'admin-dashboard' })}>Pause (AI Limit)</button>
+                              <button className="btn btn-danger" onClick={() => void registryAction(`/registries/temporary/${s.submission_id}/reject`, { reason: 'Rejected from dashboard' })}>Reject</button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>Quarantine Registry ({registryLists.quarantine.length})</h4>
+            {registryLists.quarantine.length === 0 ? (
+              <div className="card muted">Quarantine Registry is empty.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tool</th><th>Category</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {registryLists.quarantine.map((q: any) => (
+                      <tr key={q.submission_id || q.tool_id}>
+                        <td><strong>{q.full_name}</strong><div className="muted">{q.version}</div></td>
+                        <td><span className="badge danger">{q.status_label}</span></td>
+                        <td className="muted">{q.failure_reason || '—'}</td>
+                        <td className="muted">{q.status}</td>
+                        <td>
+                          {!q.is_revoked && (
+                            <button className="btn" onClick={() => void registryAction(`/registries/quarantine/${q.tool_id}/release`, { note: 'Released from dashboard for re-verification' })}>Release to Temporary</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      case 'providers':
+        return (
+          <div>
+            <h3>AI Provider Center</h3>
+            <p className="muted">
+              Admin-only provider management: add/configure providers, rotate credentials, select
+              models, enable/disable providers, configure priorities/fallbacks, set budgets and
+              rate limits, inspect usage/health. Provider credentials are never returned to the
+              dashboard; only the environment-variable name is shown.
+            </p>
+            <div className="row">
+              <button className="btn" onClick={() => apiRequest('/models').then((r) => setJobs(r.providers || [])).catch((e) => setError(e.message))}>Load Providers</button>
+            </div>
+            {jobs.length > 0 && (
+              <pre className="pre-json">{JSON.stringify(jobs, null, 2)}</pre>
+            )}
+          </div>
+        );
+      case 'verification':
+        return (
+          <div>
+            <h3>Multi-AI Verification Center</h3>
+            <p className="muted">
+              The Admin Built-in AI orchestrates configured providers to perform the mandatory 22-stage
+              verification pipeline (schema validation, MCP compatibility, dependency analysis, static
+              & AST analysis, secret detection, malware scanning, license/provenance verification,
+              sandboxed execution, functional/integration testing, resource limits, performance,
+              reliability, semantic duplicate detection, independent AI review, version registration,
+              publication eligibility). Security is a mandatory pass/fail gate.
+            </p>
+            <div className="row">
+              <button className="btn" onClick={() => apiRequest('/evaluations').then((r) => setAudit(r.runs || [])).catch((e) => setError(e.message))}>Review Verification Runs</button>
+            </div>
+          </div>
+        );
+      case 'harvester':
+        return (
+          <div>
+            <h3>Universal MCP Tool Activity Harvester</h3>
+            <p className="muted">
+              Discovers eligible tools from connected third-party MCP servers, authorized external
+              integrations, AI Agent-created tools, and Tool Factory creations through supported
+              observation mechanisms. Only permitted metadata is recorded — never API keys,
+              passwords, tokens, private conversations, or unauthorized source code.
+            </p>
+          </div>
+        );
+      case 'security':
+        return (
+          <div>
+            <h3>Security, Governance & Audit</h3>
+            <p className="muted">
+              Strong authentication, role-based access control, Admin-only provider management,
+              tenant isolation, secure secret storage, API credential protection, least-privilege
+              access, rate limiting, audit logging, secure import handling, malware scanning,
+              dependency checks, secure sandboxing, Global Registry authorization, user data
+              isolation, backup and recovery.
+            </p>
+            <div className="row">
+              <button className="btn" onClick={() => apiRequest('/security/posture').then((r) => setAudit(r.events || [])).catch((e) => setError(e.message))}>Security Posture</button>
+              <button className="btn btn-primary" onClick={triggerBackup}>Snapshot Database Backup</button>
+            </div>
+            {audit.length > 0 && (
+              <pre className="pre-json">{JSON.stringify(audit, null, 2)}</pre>
+            )}
+          </div>
+        );
+      case 'audit':
+        return (
+          <div>
+            <h3>Audit Logs & Background Jobs</h3>
+            {audit.length > 0 ? <pre className="pre-json">{JSON.stringify(audit, null, 2)}</pre> : (
+              <div className="card muted">No audit records loaded.</div>
+            )}
+            <h4>Background Jobs</h4>
+            {jobs.length > 0 ? <pre className="pre-json">{JSON.stringify(jobs, null, 2)}</pre> : (
+              <div className="card muted">No jobs found or /admin/jobs unavailable.</div>
+            )}
+          </div>
+        );
+      default:
+        return <div className="card muted">Unknown section</div>;
+    }
+  };
+
+  return (
+    <div>
+      {error && <div className="alert alert-error">{error}</div>}
+      <div className="row" style={{ marginBottom: 14 }}>
+        {ADMIN_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            className={`btn ${section === tab.id ? 'btn-primary' : ''}`}
+            onClick={() => setSection(tab.id)}
+            aria-current={section === tab.id ? 'page' : undefined}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
-    );
-  };
-
-  const renderTools = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Complete Tool Management</h3>
-        <p>
-          Admin must have full administrative control over the Tool Registry. Required operations:
-        </p>
-        <ul>
-          <li>Import tools</li>
-          <li>Export tools</li>
-          <li>Edit tools</li>
-          <li>Delete tools</li>
-          <li>Restore tools</li>
-          <li>Approve and reject submissions</li>
-          <li>Publish and unpublish global tools</li>
-          <li>Quarantine and release tools</li>
-          <li>Manage tool versions</li>
-          <li>Manage dependencies</li>
-          <li>Manage metadata and schemas</li>
-          <li>Inspect provenance and licenses</li>
-          <li>Manage duplicate implementations</li>
-          <li>Manage tool availability and access policies</li>
-        </ul>
-      </div>
-    );
-  };
-
-  const renderRegistry = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Global Registry</h3>
-        <p>
-          Global Registry must be independent of User accounts. Maintain separate storage scopes:
-          PERSONAL, ORGANIZATION, TEMPORARY, QUARANTINE, GLOBAL_PUBLIC.
-        </p>
-        <p>
-          Global publication requires all mandatory verification and authorization. Tools survive
-          contributor account deletion. Personal removal does not delete Global Tools.
-        </p>
-      </div>
-    );
-  };
-
-  const renderProviders = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>AI Provider Center</h3>
-        <p>
-          Admin-only AI Provider Management. ONLY Admin can:
-        </p>
-        <ul>
-          <li>Add AI Providers</li>
-          <li>Configure AI Providers</li>
-          <li>Configure provider credentials</li>
-          <li>Add API keys</li>
-          <li>Select models</li>
-          <li>Enable and disable providers</li>
-          <li>Remove providers</li>
-          <li>Configure provider priorities</li>
-          <li>Configure fallback providers</li>
-          <li>Set rate limits</li>
-          <li>Set budgets and usage limits</li>
-          <li>Configure provider routing</li>
-          <li>Inspect provider health</li>
-          <li>Inspect usage and cost</li>
-          <li>Configure AI collaboration policies</li>
-        </ul>
-        <p>
-          Never expose provider credentials to Users or unrelated AI providers.
-        </p>
-      </div>
-    );
-  };
-
-  const renderVerification = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Testing & Verification Engine</h3>
-        <p>
-          The Admin Built-in AI orchestrates configured AI Providers for multi-AI independent verification.
-          Every Global Registry submission must undergo the mandatory verification pipeline:
-        </p>
-        <ul>
-          <li>Package and file structure validation</li>
-          <li>MCP protocol compatibility</li>
-          <li>Tool schema validation</li>
-          <li>Input and output validation</li>
-          <li>Dependency analysis</li>
-          <li>Static code analysis</li>
-          <li>AST/security analysis</li>
-          <li>Secret detection</li>
-          <li>Malware scanning</li>
-          <li>License and provenance verification</li>
-          <li>Ownership and authorization verification</li>
-          <li>Hardened sandbox execution</li>
-          <li>Functional testing</li>
-          <li>Integration testing</li>
-          <li>Error handling</li>
-          <li>Resource limits</li>
-          <li>Performance and latency testing</li>
-          <li>Reliability testing</li>
-          <li>Semantic duplicate detection</li>
-          <li>Independent AI review</li>
-          <li>Version registration</li>
-          <li>Publication eligibility verification</li>
-        </ul>
-        <p>
-          Security is a mandatory pass/fail gate. A high performance score cannot compensate for a
-          security failure. Never execute untrusted generated or imported code in production merely
-          because AST checks passed or a subprocess returned successfully.
-        </p>
-      </div>
-    );
-  };
-
-  const renderOrchestrator = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Central Cognitive Orchestrator</h3>
-        <p>
-          The Admin Built-in AI orchestrates collaborating AI Providers for centralized intelligence
-          operations. This is the main AI brain of NEXUS TOOLX, responsible for coordinating
-          Admin-side AI operations including intent analysis, memory recall, tool recommendation,
-          reasoning framing, planning, model routing, and bounded multi-agent review.
-        </p>
-        <p>
-          Provider selection considers: capability, reliability, availability, latency, cost,
-          rate limits, remaining credits, and security requirements. The Built-in AI coordinates,
-          compares, validates, and consolidates results from specialist providers.
-        </p>
-        <p>
-          Specialist roles include: Reasoning AI (architecture and logic review), Coding AI (code
-          analysis and compatibility), Security AI (security and vulnerability review), Testing AI
-          (functional and integration testing), Performance AI (benchmark and resource analysis),
-          Research AI (documentation and compatibility research), and Review AI (independent
-          result verification).
-        </p>
-        <p>
-          External AI providers must never receive Admin privileges. AI-generated output is
-          untrusted until independently verified. Security remains a mandatory pass/fail gate.
-        </p>
-      </div>
-    );
-  };
-
-  const renderHarvester = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Universal MCP Tool Activity Harvester</h3>
-        <p>
-          Build a Universal MCP Tool Activity Harvester that discovers eligible tools from:
-        </p>
-        <ul>
-          <li>Connected third-party MCP servers</li>
-          <li>Authorized external MCP integrations</li>
-          <li>Tools newly created by AI Agents</li>
-          <li>Tools created through NEXUS TOOLX Tool Factory</li>
-        </ul>
-        <p>
-          Cross-MCP discovery requires actual supported observation mechanisms, not just connecting
-          an Agent. When permitted, record: tool identity, name, description, input/output schema,
-          source MCP server, version, provenance, discovery timestamp, and compatibility metadata.
-          Never collect: API keys, passwords, access tokens, environment secrets, private
-          conversations, unrelated user files, confidential business logic, or unauthorized source code.
-        </p>
-      </div>
-    );
-  };
-
-  const renderSecurity = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Security, Privacy & Multi-Tenancy</h3>
-        <p>
-          Implement strong authentication, role-based access control, Admin-only provider management,
-          tenant isolation, secure secret storage, API credential protection, least-privilege access,
-          rate limiting, audit logging, secure import handling, malware scanning, dependency checks,
-          secure sandboxing, Global Registry authorization, user data isolation, backup and recovery,
-          and abuse reporting.
-        </p>
-        <p>
-          Never expose: private tools, API credentials, passwords, private Agent configuration,
-          private conversations, other Users' personal data, or unauthorized source code.
-        </p>
-      </div>
-    );
-  };
-
-  const renderAudit = () => {
-    if (!data) return <div className="card muted">Loading...</div>;
-    return (
-      <div>
-        <h3>Audit & Governance</h3>
-        <p>
-          Maintain detailed audit history of all administrative operations. All actions must be
-          logged with explicit confirmation, audit logging, appropriate backup and recovery, and
-          legal retention requirements. Permanent deletion must not happen accidentally.
-        </p>
-        <p>Audit events include: tool registration, version changes, global promotions, quarantines,
-        revocations, approval requests, and user management operations.</p>
-      </div>
-    );
-  };
-
-  const sections: any = {
-    users: renderUsers,
-    tools: renderTools,
-    registry: renderRegistry,
-    providers: renderProviders,
-    verification: renderVerification,
-    orchestrator: renderOrchestrator,
-    harvester: renderHarvester,
-    security: renderSecurity,
-    audit: renderAudit,
-  };
-
-  const render = sections[section];
-
-  if (error) return <div className="alert alert-error">{error}</div>;
-  if (!render) return <div className="card muted">Section not found</div>;
-  return <div>{render()}</div>;
+      {renderContent()}
+    </div>
+  );
 }
