@@ -278,7 +278,13 @@ def test_setup_configures_detected_clients_with_backup_and_verification(
     original_cursor = _write(
         cursor_cfg, {"mcpServers": {"other": {"command": "echo", "args": ["hi"]}}}
     )
-    vscode_dir = cli_env.appdata / "Code" / "User"
+    # VS Code stores its user data in a different place per platform.
+    if sys.platform.startswith("win"):
+        vscode_dir = cli_env.appdata / "Code" / "User"
+    elif sys.platform == "darwin":
+        vscode_dir = cli_env.home / "Library" / "Application Support" / "Code" / "User"
+    else:
+        vscode_dir = cli_env.home / ".config" / "Code" / "User"
     vscode_dir.mkdir(parents=True)
     claude_dir = cli_env.home / ".claude"
     claude_dir.mkdir()
