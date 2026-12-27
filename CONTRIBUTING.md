@@ -2,11 +2,11 @@
 
 **Original Author / Licensor:** Shajeduzzaman Enan  
 **Repository:** `shajeduzzamanenan992008inc/NEXUS-TOOLX`  
-**Active License:** See the root [LICENSE](LICENSE) (proprietary draft notice)
+**Active License:** [NEXUS-TOOLX Public Attribution Non-Commercial License v1.0](LICENSE)
 
 ## Contribution policy
 
-Contributions are welcome for this repository. A pull request is not automatically accepted and does not itself transfer copyright. Before submitting, confirm that you own the contribution or have authority to submit it. Contributors retain ownership of their original work. Any commercial use, redistribution, or relicensing requires separate explicit written consent from the Original Author or a Contributor License Agreement that expressly grants those rights.
+Contributions are welcome for this repository. A pull request is not automatically accepted and does not itself transfer copyright. Before submitting, confirm that you own the contribution or have authority to submit it. Contributors retain ownership of their original work. Contributions accepted into the Project are governed by the applicable terms in the root LICENSE to the extent the contributor has the rights to grant those terms. Commercial use, commercial redistribution, and relicensing of Licensed Materials require separate explicit written permission from the applicable rights holder.
 
 ## Required practices
 
@@ -17,4 +17,4 @@ Contributions are welcome for this repository. A pull request is not automatical
 5. Preserve copyright, attribution, third-party notices, and license requirements.
 6. Do not submit third-party code, models, or assets without confirming permission and required notices.
 
-See the root [LICENSE](LICENSE) and [AGENTS.md](AGENTS.md). The license applies only to licensable first-party materials in this repository; other projects and third-party materials are excluded.
+See the root [LICENSE](LICENSE) and [AGENTS.md](AGENTS.md). The LICENSE applies only to licensable first-party materials in this repository; separately licensed third-party and excluded materials remain subject to their own terms.
