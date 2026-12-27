@@ -98,7 +98,9 @@ jobs:
           # Production startup validation requires PostgreSQL and Redis; the job provides both.
           JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
           ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-          docker run -d --name nexus-ci -p 8000:8000 \
+          # Host networking lets the container reach the Postgres/Redis
+          # service containers on 127.0.0.1 and exposes the API on port 8000.
+          docker run -d --name nexus-ci --network host \
             -e APP_ENV=production \
             -e JWT_SECRET="$JWT_SECRET" \
             -e ENCRYPTION_KEY="$ENCRYPTION_KEY" \
