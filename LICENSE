@@ -1,0 +1,261 @@
+# NEXUS-TOOLX PUBLIC ATTRIBUTION NON-COMMERCIAL LICENSE
+**Version 1.0**
+
+**Effective Date:** December 27, 2026  
+**Project:** NEXUS TOOLX  
+**Copyright:** © 2026 Shajeduzzaman Enan  
+**Original Author / Founder & Builder:** Shajeduzzaman Enan  
+**Official Repository:** https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX
+
+---
+
+## 1. Definitions
+
+**"Project"** means NEXUS TOOLX, the software project for AI intelligence and capability infrastructure, including its MCP connectivity, orchestration, memory, multi-agent, tool registry, tool intelligence, engineering analysis, secure execution, dashboard, installer, documentation, scripts, and related first-party materials.
+
+**"Licensed Materials"** means only the original first-party materials in this repository that are owned by the Licensor and expressly made available under this License. It excludes Third-Party Materials and Excluded Materials described below.
+
+**"Licensor"** means Shajeduzzaman Enan, solely to the extent of rights owned or controlled by that person.
+
+**"Licensee"** means any person or organization exercising permissions under this License.
+
+**"Modified Version"** means a copy or adaptation of Licensed Materials that has been changed, extended, translated, or combined with other material.
+
+**"Commercial Use"** means use primarily intended for or directed toward commercial advantage, monetary compensation, revenue generation, or the operation or support of a commercial product, service, or business. This includes paid hosting, SaaS, paid API access, subscription services, consulting or managed services based substantially on the Licensed Materials, and monetized distribution.
+
+**"Third-Party Materials"** means software, libraries, frameworks, SDKs, models, datasets, fonts, icons, images, documentation, and other materials supplied by third parties and governed by their own terms.
+
+---
+
+## 2. Grant of Non-Commercial Permission
+
+Subject to this License, the Licensor grants the Licensee a limited, worldwide, non-exclusive, royalty-free, non-transferable permission to use the Licensed Materials solely for non-commercial purposes.
+
+Permitted activities include:
+
+1. Viewing, inspecting, studying, and evaluating the Licensed Materials.
+2. Downloading, copying, and locally storing the Licensed Materials.
+3. Modifying, adapting, translating, and improving the Licensed Materials.
+4. Creating personal, educational, academic, research, and non-commercial demonstration projects.
+5. Forking the repository and developing Modified Versions for non-commercial purposes.
+6. Building, testing, and running non-commercial applications using the Licensed Materials.
+7. Deploying or hosting non-commercial instances for personal, educational, or research use.
+8. Sharing or redistributing original or Modified Versions for non-commercial purposes, subject to this License and applicable third-party terms.
+9. Reusing eligible first-party components in other non-commercial projects, with the required attribution.
+
+No ownership is transferred. No permission is granted except the limited permissions expressly stated in this License.
+
+---
+
+## 3. Commercial Use Requires Separate Permission
+
+Commercial Use is not permitted under this License.
+
+Without prior written permission or a separate commercial license from the applicable rights holder, the Licensee must not:
+
+1. Sell, sublicense, rent, lease, or commercially distribute the Licensed Materials or a substantial portion of them.
+2. Offer NEXUS TOOLX or a substantially derived product as a paid product, hosted service, SaaS, PaaS, or subscription.
+3. Operate a commercial MCP gateway, tool registry, agent orchestration service, execution platform, or hosted tool ecosystem substantially based on the Licensed Materials.
+4. Charge for API access, hosted execution, tool discovery, integrations, or other services substantially based on the Licensed Materials.
+5. Use the Licensed Materials to provide paid consulting, managed services, or commercial services to third parties.
+6. Incorporate the Licensed Materials into a revenue-generating product or service.
+7. Use the Licensed Materials as a material part of a commercial business workflow or commercial infrastructure.
+8. Remove this License and redistribute the Licensed Materials under commercial terms.
+
+A free trial, free tier, public demo, or nominally free deployment is not automatically non-commercial if it is used to promote, support, or generate commercial advantage for a business or paid service.
+
+For commercial licensing, contact and obtain written authorization from the Licensor before the intended use. Silence, repository visibility, or the ability to download or fork the repository does not constitute commercial permission.
+
+---
+
+## 4. Attribution Requirements
+
+Every permitted copy, fork, redistribution, or Modified Version must retain clear and reasonable attribution to the original Project.
+
+The attribution must include:
+
+- **Original Project:** NEXUS TOOLX
+- **Original Author / Founder & Builder:** Shajeduzzaman Enan
+- **Original Repository:** https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX
+- **License:** NEXUS-TOOLX Public Attribution Non-Commercial License v1.0
+
+Where technically reasonable, attribution must be included in the LICENSE file, README or documentation, and an About, Credits, or Acknowledgements section for distributed applications.
+
+Attribution must not falsely imply that the Licensor endorses, sponsors, or is affiliated with a Modified Version.
+
+---
+
+## 5. Branding, Name, and Identity
+
+This License does not grant ownership of or a general trademark license to the NEXUS TOOLX name, logo, visual identity, or other brand assets.
+
+The Licensee must not:
+
+1. Claim to be the original creator, owner, or official publisher of NEXUS TOOLX.
+2. Present a Modified Version as the official NEXUS TOOLX release.
+3. Rebrand the original Project as the Licensee's own independently created work.
+4. Use the Project's name, logo, or the Licensor's identity in a misleading manner.
+5. Suggest endorsement, sponsorship, partnership, or authorization that has not been granted.
+
+The Project name and repository URL may be used as reasonably necessary to identify and attribute the original source. Any broader trademark or brand use requires separate permission.
+
+---
+
+## 6. Modified Versions and Redistribution
+
+The Licensee may create and redistribute Modified Versions only for non-commercial purposes and subject to all terms of this License.
+
+The Licensee must:
+
+1. Retain existing copyright, license, and attribution notices.
+2. Include a complete copy of this License with redistributed Licensed Materials.
+3. Clearly identify material modifications and the date or version of those changes where practical.
+4. State that the Modified Version is unofficial and is not maintained or endorsed by the original Project owner.
+5. Preserve the non-commercial restriction for the Licensed Materials.
+6. Avoid imposing additional restrictions that remove the permissions granted by this License to recipients.
+7. Comply with all applicable Third-Party Materials licenses.
+
+Suggested notice:
+
+"Modified version based on NEXUS TOOLX, originally created by Shajeduzzaman Enan. This is an unofficial modification and is not the official NEXUS TOOLX release."
+
+Redistribution does not grant recipients any commercial rights.
+
+---
+
+## 7. AI, Machine Learning, and Dataset Restrictions
+
+Unless the applicable rights holder gives prior written permission, the Licensee must not use Licensed Materials as training or fine-tuning data for an AI or machine learning model.
+
+This restriction includes:
+
+1. Training or fine-tuning a model on the Licensed Materials.
+2. Including substantial portions of the Licensed Materials in a dataset or corpus intended for model training or fine-tuning.
+3. Selling, licensing, or distributing a dataset substantially composed of Licensed Materials for model training.
+4. Claiming ownership of original Project materials merely because they were processed by an AI system.
+
+This section does not itself prohibit ordinary use of AI-assisted developer tools to inspect, explain, or help modify code where the tool does not use the Licensed Materials to train or fine-tune a model. Users remain responsible for the terms and data-handling practices of those tools and for protecting secrets and confidential information.
+
+---
+
+## 8. Security, Credentials, and Responsible Use
+
+The Project may include authentication, authorization, tenant isolation, tool discovery, integrations, memory, reverse-engineering utilities, subprocess execution, sandboxing, autonomy controls, and other security-sensitive capabilities.
+
+This License does not authorize access to any third-party or production system.
+
+The Licensee must not:
+
+1. Use credentials, API keys, tokens, passwords, private keys, or secrets without authorization.
+2. Access, extract, disclose, or misuse another person's data or confidential information.
+3. Bypass access controls, tenant boundaries, sandbox restrictions, or security controls on systems the Licensee does not own or have permission to test.
+4. Use the Licensed Materials to conduct unauthorized intrusion, surveillance, credential theft, malware deployment, or other unlawful activity.
+5. Represent that the Project's security features guarantee safety or eliminate the need for independent security review.
+
+The Licensee is responsible for configuring, securing, testing, and operating any copy or deployment they control and for complying with applicable laws.
+
+---
+
+## 9. Excluded Materials and Third-Party Rights
+
+This License applies only to Licensed Materials owned or controlled by the Licensor.
+
+It does not apply to:
+
+1. Third-Party Materials, including dependencies, libraries, frameworks, SDKs, external models, datasets, fonts, icons, and other third-party assets.
+2. Files or directories containing separate copyright or license notices that specify different terms.
+3. Materials identified as third-party, vendored, externally sourced, generated by another rights holder, or otherwise not owned by the Licensor.
+4. Trademarks, service marks, logos, and brand assets, except for the limited identification and attribution use described in Section 5.
+5. User data, customer data, tenant data, credentials, private keys, deployment secrets, and confidential operational information.
+6. External services, APIs, hosted infrastructure, and accounts.
+
+Third-Party Materials remain subject to their own licenses and terms. If a separate license file or notice applies to a particular component, that separate license governs that component to the extent of its scope.
+
+The Licensee is responsible for reviewing and complying with applicable third-party terms.
+
+---
+
+## 10. Contributions
+
+Contributors retain ownership of their original contributions unless a separate written agreement states otherwise.
+
+By submitting a contribution, the contributor represents that they have the right to submit it and that it does not knowingly violate third-party rights.
+
+Unless a separate written contributor agreement provides otherwise, contributions accepted into the Project are made available under the Project's applicable license terms to the extent the contributor has the rights to do so. No contribution automatically grants commercial rights or transfers ownership of unrelated materials.
+
+The Project maintainer may request additional written permission or a contributor agreement before accepting contributions that require broader licensing rights.
+
+---
+
+## 11. No Warranty
+
+The Licensed Materials are provided **"AS IS"** and, to the maximum extent permitted by applicable law, without warranties or conditions of any kind, express or implied.
+
+The Licensor does not warrant that the Licensed Materials are accurate, secure, reliable, uninterrupted, error-free, compatible with a particular environment, fit for a particular purpose, or suitable for production use.
+
+The Licensee assumes responsibility for evaluating, testing, securing, and using the Licensed Materials.
+
+---
+
+## 12. Limitation of Liability
+
+To the maximum extent permitted by applicable law, the Licensor shall not be liable for indirect, incidental, special, consequential, exemplary, or punitive damages, loss of profits, loss of data, business interruption, security incidents, or other losses arising from or relating to the Licensed Materials or this License.
+
+Nothing in this License excludes or limits liability that cannot lawfully be excluded or limited.
+
+---
+
+## 13. Termination
+
+The permissions granted under this License terminate automatically if the Licensee materially breaches its terms.
+
+Upon termination, the Licensee must stop exercising the permissions granted under this License and stop using or distributing the Licensed Materials under those permissions.
+
+Where a breach is capable of remedy, the Licensor may reinstate permission through written confirmation after the breach has been remedied.
+
+Termination does not extinguish obligations or liabilities that arose before termination.
+
+---
+
+## 14. Changes to the License
+
+The Licensor may publish updated license versions or offer separate licensing terms for future distributions.
+
+A later version does not automatically alter the terms governing copies already received under an earlier version, except where permitted by applicable law or agreed in writing.
+
+The license accompanying the relevant copy governs that copy.
+
+---
+
+## 15. General Terms
+
+If any provision of this License is held unenforceable, that provision will be limited to the minimum extent necessary and the remaining provisions will continue in effect to the extent permitted by law.
+
+A failure to enforce any provision is not a waiver of that provision.
+
+This License is not a transfer of ownership, employment relationship, partnership, agency, or endorsement.
+
+All rights not expressly granted are reserved by the applicable rights holder.
+
+---
+
+## 16. Acceptance
+
+By exercising any permission granted by this License, including copying, modifying, deploying, or redistributing the Licensed Materials, the Licensee acknowledges that they have read and agree to the terms of this License.
+
+If the Licensee does not agree to these terms, they must not exercise the permissions granted by this License.
+
+---
+
+## COPYRIGHT AND PROJECT NOTICE
+
+**NEXUS TOOLX**  
+Copyright © 2026 Shajeduzzaman Enan  
+**Original Author / Founder & Builder:** Shajeduzzaman Enan
+
+Official Repository:  
+https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX
+
+**NEXUS-TOOLX Public Attribution Non-Commercial License v1.0**
+
+All rights reserved except for the limited non-commercial permissions expressly granted in this License.
