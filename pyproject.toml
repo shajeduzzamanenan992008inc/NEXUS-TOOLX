@@ -69,6 +69,7 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 norecursedirs = ["acceptance", "boundary", "composition", "conformance", "evaluation", "fixtures", "process-global", "support", ".*", "node_modules"]
+pythonpath = ["."]
 addopts = "-q --strict-markers"
 markers = [
     "unit: Unit tests for individual engines and modules",
