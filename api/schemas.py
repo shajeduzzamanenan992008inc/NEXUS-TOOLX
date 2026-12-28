@@ -246,12 +246,10 @@ class RegistryPauseRequest(BaseModel):
 
 
 class RegistryVerifyRequest(BaseModel):
-    passed: bool
-    critical_failure: bool = False
-    suspicious: bool = False
-    reason: str = ""
-    score: float | None = None
-    stages_completed: int | None = Field(default=None, ge=0, le=22)
+    model_config = ConfigDict(extra="forbid")
+
+    test_cases: list[dict[str, Any]] = Field(min_length=1, max_length=50)
+    suite_name: str = Field(default="independent_verification", min_length=1, max_length=120)
 
 
 class RegistryNoteRequest(BaseModel):

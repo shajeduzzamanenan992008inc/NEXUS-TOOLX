@@ -57,6 +57,33 @@ def mcp_http_server(tmp_path_factory: pytest.TempPathFactory):
         }
     )
     env.pop("NEXUS_API_KEY", None)
+    seed_script = (
+        "from storage.database import init_db, session_scope\n"
+        "from execution.permissions.auth import create_api_key, register_user\n"
+        "from execution.permissions.rbac import default_scopes_for_role\n"
+        "from core.types import AutonomyLevel, Principal, UserRole\n"
+        "init_db()\n"
+        "with session_scope() as db:\n"
+        "    user, tenant = register_user(db, tenant_slug='mcp-http-tenant', email='mcp-http@test.example', "
+        "display_name='MCP HTTP Test', password='StrongPass123!', role=UserRole.ADMIN)\n"
+        "    principal = Principal(actor_id=user.id, actor_type='user', tenant_id=tenant.id, "
+        "role=UserRole.ADMIN, email=user.email, scopes=default_scopes_for_role(UserRole.ADMIN), "
+        "autonomy_level=AutonomyLevel.L3)\n"
+        "    key, _ = create_api_key(db, principal=principal, name='mcp-http-test', "
+        "scopes=['tools:read', 'tools:execute', 'tools:create', 'memory:read', 'memory:write', 'research:read', 'research:write'])\n"
+        "    print(key)\n"
+    )
+    seeded = subprocess.run(  # noqa: S603 - fixed local seed command with sys.executable
+        [sys.executable, "-c", seed_script],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    token = seeded.stdout.strip().splitlines()[-1]
+    assert token.startswith("nx_")
     log_path = tmp / "mcp_http_server.log"
     log_file = log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(  # noqa: S603 - fixed local test command with sys.executable
@@ -82,7 +109,13 @@ def mcp_http_server(tmp_path_factory: pytest.TempPathFactory):
         else:
             log_file.flush()
             raise AssertionError("MCP HTTP server did not listen in time:\n" + log_path.read_text(encoding="utf-8", errors="replace")[-2000:])
-        yield {"url": f"http://127.0.0.1:{port}/mcp", "port": port, "proc": proc, "log_path": log_path}
+        yield {
+            "url": f"http://127.0.0.1:{port}/mcp",
+            "port": port,
+            "proc": proc,
+            "log_path": log_path,
+            "token": token,
+        }
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -94,11 +127,12 @@ def mcp_http_server(tmp_path_factory: pytest.TempPathFactory):
         log_file.close()
 
 
-def _run_http_client_call(url: str, tool_name: str, arguments: dict) -> dict:
+def _run_http_client_call(url: str, tool_name: str, arguments: dict, token: str | None = None) -> dict:
     """Open a real Streamable HTTP SDK session, call one NEXUS MCP tool, return parsed JSON."""
 
     async def _run() -> dict:
-        async with httpx.AsyncClient(timeout=30.0) as http:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        async with httpx.AsyncClient(timeout=30.0, headers=headers) as http:
             ctx = streamable_http_client(url, http_client=http)
             streams = await ctx.__aenter__()
             read, write = streams[0], streams[1]
@@ -120,13 +154,50 @@ def _run_http_client_call(url: str, tool_name: str, arguments: dict) -> dict:
 
 
 @pytest.mark.mcp
+@pytest.mark.security
+def test_streamable_http_rejects_anonymous_and_invalid_tokens(mcp_http_server: dict):
+    url = mcp_http_server["url"]
+
+    async def _post(headers: dict[str, str], body: dict) -> httpx.Response:
+        async with httpx.AsyncClient(timeout=15.0) as http:
+            return await http.post(
+                url,
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "Content-Type": "application/json",
+                    **headers,
+                },
+                json=body,
+            )
+
+    init_body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "anon-probe", "version": "1.0"},
+        },
+    }
+    anonymous = asyncio.run(_post({}, init_body))
+    assert anonymous.status_code == 401, anonymous.text
+    invalid = asyncio.run(_post({"Authorization": "Bearer nx_not-a-real-key"}, init_body))
+    assert invalid.status_code == 401, invalid.text
+    malformed = asyncio.run(_post({"Authorization": "Bearer not.a.jwt"}, init_body))
+    assert malformed.status_code == 401, malformed.text
+
+
+@pytest.mark.mcp
 @pytest.mark.integration
 def test_streamable_http_real_client_lifecycle_and_errors(mcp_http_server: dict):
     url = mcp_http_server["url"]
+    token = mcp_http_server["token"]
     assert mcp_http_server["proc"].poll() is None
+    auth_headers = {"Authorization": f"Bearer {token}"}
 
     async def _run() -> None:
-        async with httpx.AsyncClient(timeout=30.0) as http:  # noqa: SIM117
+        async with httpx.AsyncClient(timeout=30.0, headers=auth_headers) as http:  # noqa: SIM117
             async with streamable_http_client(url, http_client=http) as streams:  # noqa: SIM117
                 read, write = streams[0], streams[1]
                 async with ClientSession(read, write) as session:
@@ -154,7 +225,7 @@ def test_streamable_http_real_client_lifecycle_and_errors(mcp_http_server: dict)
                     assert bool(getattr(missing, "is_error", False)) or "unknown tool" in _result_text(missing).lower()
 
         # Reconnect: a fresh transport + session against the same running server.
-        async with httpx.AsyncClient(timeout=30.0) as http2:  # noqa: SIM117
+        async with httpx.AsyncClient(timeout=30.0, headers=auth_headers) as http2:  # noqa: SIM117
             async with streamable_http_client(url, http_client=http2) as streams2:
                 async with ClientSession(streams2[0], streams2[1]) as session2:
                     init2 = await session2.initialize()
@@ -184,7 +255,14 @@ def test_federation_streamable_http_discover_health_approval_and_remote_execute(
     created = client.post(
         "/api/v1/federation/connections",
         headers=admin,
-        json={"name": "nexus-self-http", "transport": "streamable-http", "endpoint": url, "timeout_seconds": 30.0},
+        json={
+            "name": "nexus-self-http",
+            "transport": "streamable-http",
+            "endpoint": url,
+            "auth_type": "bearer",
+            "credential": mcp_http_server["token"],
+            "timeout_seconds": 30.0,
+        },
     )
     assert created.status_code == 201, created.text
     conn_id = created.json()["id"]
@@ -223,7 +301,9 @@ def test_federation_streamable_http_discover_health_approval_and_remote_execute(
         tenant_id = imported.tenant_id
         assert tenant_id
 
-    remote_calc = _run_http_client_call(url, "nexus_discover_tools", {"query": "calculator", "page_size": 20})
+    remote_calc = _run_http_client_call(
+        url, "nexus_discover_tools", {"query": "calculator", "page_size": 20}, mcp_http_server["token"]
+    )
     remote_calc_id = next(i["id"] for i in remote_calc["items"] if i["full_name"] == "nexus.math.calculator")
 
     # Remote tool execution requires a real approved ApprovalRequest for the caller.

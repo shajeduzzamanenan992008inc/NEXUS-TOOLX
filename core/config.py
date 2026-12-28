@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     sandbox_cpu_seconds: int = 10
     sandbox_allow_network: bool = False
     sandbox_work_dir: str = "./data/sandbox"
+    # Explicit sandbox backend selection. Development/test default is the built-in
+    # isolated subprocess + AST analyzer. Production requires a registered hardened
+    # backend (for example a container/microVM runtime) and fails closed otherwise;
+    # there is no silent fallback to the development backend.
+    sandbox_backend: str = "isolated_subprocess_ast_sandbox"
     backup_dir: str = "./backups"
 
     # Portable tool storage and import/export limits.
@@ -94,6 +99,20 @@ class Settings(BaseSettings):
     tool_harvest_allow_external_source_copy: bool = False
     tool_intelligence_rate_limit_per_minute: int = 240
 
+    # License policy (enforced before executable/imported tool runs).
+    # Empty allow-list denies only explicitly denied licenses; when set, tools must
+    # declare a license on that list. UNLICENSED/NOASSERTION are denied when
+    # TOOL_REQUIRE_DECLARED_LICENSE=true.
+    tool_license_allowlist: str = ""
+    tool_license_denylist: str = ""
+    tool_require_declared_license: bool = False
+
+    # API/general auth abuse protection (per-minute, per-client/principal).
+    api_rate_limit_per_minute: int = 600
+    auth_rate_limit_per_minute: int = 30
+    register_rate_limit_per_minute: int = 10
+    rate_limit_trust_forwarded_for: bool = False
+
     # GitHub App/user-token integration. Tokens can also be stored encrypted per
     # connection. No GitHub password is ever accepted or stored.
     github_api_base_url: str = "https://api.github.com"
@@ -117,6 +136,10 @@ class Settings(BaseSettings):
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8765
     mcp_streamable_path: str = "/mcp"
+    # Streamable HTTP is loopback-only unless an operator explicitly opts in.
+    mcp_allow_remote_http: bool = False
+    mcp_auth_issuer_url: str = "http://127.0.0.1:8765"
+    mcp_http_require_auth: bool = True
 
     otel_service_name: str = "nexus-toolx"
     otel_exporter_otlp_endpoint: str = ""
@@ -133,6 +156,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @property
+    def tool_license_allowlist_items(self) -> set[str]:
+        return {item.strip().upper() for item in self.tool_license_allowlist.split(",") if item.strip()}
+
+    @property
+    def tool_license_denylist_items(self) -> set[str]:
+        return {item.strip().upper() for item in self.tool_license_denylist.split(",") if item.strip()}
 
     @property
     def is_production(self) -> bool:
@@ -170,6 +201,12 @@ class Settings(BaseSettings):
             errors.append("PostgreSQL is required for production instead of SQLite.")
         if not self.redis_url:
             errors.append("REDIS_URL must be set for production distributed coordination.")
+        if self.mcp_transport == "streamable-http" and not self.mcp_http_require_auth:
+            errors.append("MCP_HTTP_REQUIRE_AUTH must be true for production streamable-http MCP.")
+        if self.mcp_transport == "streamable-http" and self.mcp_host.strip().lower() not in {"127.0.0.1", "localhost", "::1"} and not self.mcp_allow_remote_http:
+            errors.append(
+                "MCP_HOST must bind to loopback in production unless MCP_ALLOW_REMOTE_HTTP=true is explicitly set behind TLS."
+            )
         return errors
 
     def validate_production_safety(self) -> list[str]:
@@ -181,6 +218,10 @@ class Settings(BaseSettings):
                 warnings.append("PostgreSQL is strongly recommended for production instead of SQLite.")
             if not self.redis_url:
                 warnings.append("REDIS_URL is not set; cache and rate-limited paths use the process-local memory backend.")
+            if self.mcp_allow_remote_http:
+                warnings.append(
+                    "MCP_ALLOW_REMOTE_HTTP=true: terminate TLS and enforce network access controls in front of the MCP gateway."
+                )
         return warnings
 
 

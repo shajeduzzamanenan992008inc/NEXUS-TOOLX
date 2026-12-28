@@ -6,13 +6,39 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from core.types import Principal
 from registry.service import ToolRegistryService
 from storage.database import session_scope
-from storage.models import ApprovalRequest, TemporaryRegistry, ToolRegistryRecord
+from storage.models import (
+    ApprovalRequest,
+    EvaluationRun,
+    SecurityFinding,
+    TemporaryRegistry,
+    ToolRegistryRecord,
+    ToolTest,
+    ToolVersion,
+    VerificationRun,
+)
 
 PASSWORD = "StrongPass123!"  # noqa: S105 - test fixture password
+
+PASSING_TEST_CASES: list[dict[str, Any]] = [
+    {
+        "name": "name_echo",
+        "input": {"name": "sentinel"},
+        "expect_keys": ["ok", "name"],
+        "expect_equals": {"ok": True, "name": "sentinel"},
+    }
+]
+FAILING_TEST_CASES: list[dict[str, Any]] = [
+    {
+        "name": "deliberate_mismatch",
+        "input": {"name": "actual"},
+        "expect_equals": {"name": "different"},
+    }
+]
 
 
 def _register(
@@ -40,7 +66,12 @@ def _make_tool(
     *,
     namespace: str = "custom.registry",
     registry_scope: str = "personal",
+    source_code: str | None = None,
 ) -> dict[str, Any]:
+    code = source_code or (
+        "def run(params: dict) -> dict:\n"
+        "    return {'ok': True, 'name': str(params.get('name', ''))}\n"
+    )
     resp = client.post(
         "/api/v1/tools/factory",
         headers=headers,
@@ -50,10 +81,7 @@ def _make_tool(
             "description": f"Registry test tool {name}",
             "category": "productivity",
             "registry_scope": registry_scope,
-            "source_code": (
-                "def run(params: dict) -> dict:\n"
-                "    return {'ok': True, 'name': str(params.get('name', ''))}\n"
-            ),
+            "source_code": code,
             "smoke_test_input": {"name": "smoke"},
             "force_create": True,
         },
@@ -132,7 +160,14 @@ def _promote_ready_tool(
     client: TestClient, admin: dict[str, str], dev: dict[str, str], name: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     tool = _make_tool(client, dev, name)
-    _set_tool(tool["id"], trust_status="VERIFIED", test_status="passed", security_status="verified")
+    sid = _submit(client, dev, tool["id"])["submission_id"]
+    verified = client.post(
+        f"/api/v1/registries/temporary/{sid}/verify",
+        headers=dev,
+        json={"suite_name": "promotion_flow", "test_cases": PASSING_TEST_CASES},
+    )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["status"] == "READY_FOR_PUBLICATION", verified.text
     promoted = client.post(f"/api/v1/tools/{tool['id']}/promote", headers=dev)
     assert promoted.status_code == 200, promoted.text
     return tool, promoted.json()
@@ -270,13 +305,38 @@ def test_temporary_registry_pause_resume_verify_publish_lifecycle(client: TestCl
     verified = client.post(
         f"/api/v1/registries/temporary/{sid}/verify",
         headers=dev,
-        json={"passed": True, "score": 0.98, "stages_completed": 22, "reason": "all stages passed"},
+        json={"suite_name": "registry_lifecycle", "test_cases": PASSING_TEST_CASES},
     )
     assert verified.status_code == 200, verified.text
     assert verified.json()["status"] == "READY_FOR_PUBLICATION"
+    assert verified.json()["status_label"] == "Ready for Approval"
     row = _tool_row(tool["id"])
     assert row["trust_status"] == "VERIFIED"
     assert row["test_status"] == "passed"
+    with session_scope() as db:
+        runs = list(db.scalars(select(VerificationRun).where(VerificationRun.tool_id == tool["id"])))
+        assert len(runs) == 1
+        assert runs[0].subject_type == "tool_registry"
+        assert runs[0].passed is True
+        findings = list(db.scalars(select(SecurityFinding).where(SecurityFinding.verification_run_id == runs[0].id)))
+        assert findings == []
+        tests = list(
+            db.scalars(
+                select(ToolTest).where(
+                    ToolTest.tool_id == tool["id"], ToolTest.test_suite == "registry_lifecycle"
+                )
+            )
+        )
+        assert len(tests) == 1 and tests[0].status == "passed"
+        evals = list(
+            db.scalars(
+                select(EvaluationRun).where(
+                    EvaluationRun.target_id == tool["id"],
+                    EvaluationRun.suite_name == "registry_lifecycle",
+                )
+            )
+        )
+        assert len(evals) == 1 and evals[0].status == "passed"
 
     # Only admins/operators of the owning tenant can publish.
     assert client.post(
@@ -368,8 +428,19 @@ def test_verification_failures_route_to_quarantine_and_release(client: TestClien
     dev, _ = _register(client, "reg-quarantine", "dev@reg-quarantine.example", role="developer")
 
     failed_tool = _make_tool(client, dev, "failed_tool")
-    suspicious_tool = _make_tool(client, dev, "suspicious_tool")
-    critical_tool = _make_tool(client, dev, "critical_tool")
+    suspicious_source = (
+        "# suspicious marker: powershell -enc AAAA\n"
+        "def run(params: dict) -> dict:\n"
+        "    return {'ok': True, 'name': str(params.get('name', ''))}\n"
+    )
+    suspicious_tool = _make_tool(client, dev, "suspicious_tool", source_code=suspicious_source)
+    secret_literal = "sk-" + "0123456789abcdefghijklmnop"
+    critical_source = (
+        f"API_KEY = '{secret_literal}'\n"
+        "def run(params: dict) -> dict:\n"
+        "    return {'ok': True, 'name': str(params.get('name', ''))}\n"
+    )
+    critical_tool = _make_tool(client, dev, "critical_tool", source_code=critical_source)
     rejected_tool = _make_tool(client, dev, "rejected_tool")
 
     subs: dict[str, str] = {}
@@ -380,7 +451,7 @@ def test_verification_failures_route_to_quarantine_and_release(client: TestClien
     failed = client.post(
         f"/api/v1/registries/temporary/{subs['failed_tool']}/verify",
         headers=dev,
-        json={"passed": False, "reason": "functional test mismatch", "score": 0.3},
+        json={"test_cases": FAILING_TEST_CASES},
     )
     assert failed.status_code == 200, failed.text
     fbody = failed.json()
@@ -398,7 +469,7 @@ def test_verification_failures_route_to_quarantine_and_release(client: TestClien
     suspicious = client.post(
         f"/api/v1/registries/temporary/{subs['suspicious_tool']}/verify",
         headers=dev,
-        json={"passed": False, "suspicious": True, "reason": "obfuscated network call"},
+        json={"test_cases": PASSING_TEST_CASES},
     )
     assert suspicious.status_code == 200, suspicious.text
     assert suspicious.json()["registry"] == "quarantine"
@@ -410,7 +481,7 @@ def test_verification_failures_route_to_quarantine_and_release(client: TestClien
     critical = client.post(
         f"/api/v1/registries/temporary/{subs['critical_tool']}/verify",
         headers=dev,
-        json={"passed": True, "critical_failure": True, "reason": "critical security gate failed"},
+        json={"test_cases": PASSING_TEST_CASES},
     )
     assert critical.status_code == 200, critical.text
     assert critical.json()["registry"] == "quarantine"
@@ -491,7 +562,9 @@ def test_verification_failures_route_to_quarantine_and_release(client: TestClien
         f"/api/v1/registries/quarantine/{suspicious_tool['id']}/release", headers=admin, json={}
     ).status_code == 200
     check_pass = client.post(
-        f"/api/v1/registries/temporary/{rel_sid}/verify", headers=dev, json={"passed": True}
+        f"/api/v1/registries/temporary/{rel_sid}/verify",
+        headers=dev,
+        json={"test_cases": PASSING_TEST_CASES},
     )
     assert check_pass.status_code == 200, check_pass.text
     assert check_pass.json()["status"] == "READY_FOR_PUBLICATION"
@@ -522,7 +595,9 @@ def test_manual_quarantine_and_release_of_global_and_private_tools(client: TestC
     calc_id = public_tool["id"]
     sid = _submit(client, dev, calc_id)["submission_id"]
     assert client.post(
-        f"/api/v1/registries/temporary/{sid}/verify", headers=dev, json={"passed": True}
+        f"/api/v1/registries/temporary/{sid}/verify",
+        headers=dev,
+        json={"test_cases": PASSING_TEST_CASES},
     ).status_code == 200
     assert client.post(
         f"/api/v1/registries/temporary/{sid}/publish", headers=admin, json={"note": "publish first"}
@@ -578,7 +653,7 @@ def test_manual_quarantine_and_release_of_global_and_private_tools(client: TestC
     verified = client.post(
         f"/api/v1/registries/temporary/{sid}/verify",
         headers=admin,
-        json={"passed": True, "reason": "manual release re-verification"},
+        json={"test_cases": PASSING_TEST_CASES},
     )
     assert verified.status_code == 200, verified.text
     published = client.post(

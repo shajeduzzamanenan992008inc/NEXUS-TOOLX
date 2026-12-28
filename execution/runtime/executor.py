@@ -11,6 +11,7 @@ import jsonschema
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.config import get_settings
 from core.errors import (
     NotFoundError,
     SecurityViolationError,
@@ -22,7 +23,98 @@ from execution.permissions.audit import record_audit, record_security_event
 from execution.permissions.rbac import enforce_autonomy, require_scope, require_tenant_match
 from execution.sandbox.runner import execute_python_in_sandbox
 from registry.registries import is_global_eligible, registry_of
-from storage.models import ToolExecution, ToolRegistryRecord, ToolVersion, UsageMetric
+from storage.models import (
+    ToolExecution,
+    ToolProvenance,
+    ToolRegistryRecord,
+    ToolVersion,
+    UsageMetric,
+)
+
+_UNDECLARED_LICENSES = {"", "UNLICENSED", "NOASSERTION", "UNKNOWN", "NONE"}
+
+
+def _resolve_tool_license(db: Session, tool: ToolRegistryRecord, *, version: ToolVersion | None = None) -> str:
+    """Resolve declared license from latest provenance, active version manifest, then registry metadata."""
+    provenance = db.scalar(
+        select(ToolProvenance)
+        .where(ToolProvenance.tool_id == tool.id)
+        .order_by(ToolProvenance.created_at.desc())
+        .limit(1)
+    )
+    candidates: list[Any] = []
+    if provenance is not None:
+        candidates.append(provenance.license_spdx)
+    if version is None:
+        version = db.scalar(
+            select(ToolVersion)
+            .where(ToolVersion.tool_id == tool.id, ToolVersion.is_active.is_(True))
+            .order_by(ToolVersion.created_at.desc())
+            .limit(1)
+        )
+    if version is not None and isinstance(version.manifest, dict):
+        candidates.append(version.manifest.get("license_spdx"))
+    if isinstance(tool.compatibility, dict):
+        candidates.append(tool.compatibility.get("license_spdx"))
+    for candidate in candidates:
+        value = str(candidate or "").strip().upper()
+        if value and value not in _UNDECLARED_LICENSES:
+            return value
+    return "UNLICENSED"
+
+
+def _enforce_license_policy(
+    db: Session,
+    tool: ToolRegistryRecord,
+    principal: Principal,
+    *,
+    version: ToolVersion | None = None,
+) -> str:
+    """Enforce configured license allow/deny policy before any execution path."""
+    settings = get_settings()
+    license_spdx = _resolve_tool_license(db, tool, version=version)
+    allowlist = settings.tool_license_allowlist_items
+    denylist = settings.tool_license_denylist_items
+    undeclared = license_spdx in _UNDECLARED_LICENSES
+    reason: str | None = None
+    if license_spdx in denylist:
+        reason = f"License '{license_spdx}' is on the configured denylist."
+    elif undeclared and settings.tool_require_declared_license:
+        reason = "Tool does not declare an approved license and TOOL_REQUIRE_DECLARED_LICENSE is enabled."
+    elif allowlist and license_spdx not in allowlist:
+        reason = f"License '{license_spdx}' is not on the configured allowlist."
+    if reason:
+        record_security_event(
+            db,
+            tenant_id=principal.tenant_id,
+            severity="high",
+            event_type="license_policy_blocked",
+            actor_id=principal.actor_id,
+            target=f"{tool.namespace}.{tool.name}",
+            message=reason,
+            details={
+                "license_spdx": license_spdx,
+                "allowlist": sorted(allowlist),
+                "denylist": sorted(denylist),
+                "require_declared": settings.tool_require_declared_license,
+            },
+        )
+        record_audit(
+            db,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.actor_id,
+            actor_type=principal.actor_type,
+            action="tool.execute",
+            resource_type="tool",
+            resource_id=tool.id,
+            outcome="blocked_license",
+            details={"license_spdx": license_spdx, "reason": reason},
+        )
+        raise SecurityViolationError(
+            f"Tool '{tool.name}' cannot be executed: {reason}",
+            details={"license_spdx": license_spdx},
+        )
+    return license_spdx
 
 NativeHandler = Callable[[dict[str, Any], Principal, Session], dict[str, Any]]
 _NATIVE_HANDLERS: dict[str, NativeHandler] = {}
@@ -99,6 +191,14 @@ class SecureExecutionEngine:
         if tool.source == "benchmark_metadata":
             raise ValidationFailureError("Benchmark metadata records are non-executable.")
 
+        active_version = db.scalar(
+            select(ToolVersion)
+            .where(ToolVersion.tool_id == tool.id, ToolVersion.is_active.is_(True))
+            .order_by(ToolVersion.created_at.desc())
+            .limit(1)
+        )
+        _enforce_license_policy(db, tool, principal, version=active_version)
+
         required_autonomy = AutonomyLevel.L2 if tool.source == "native" else AutonomyLevel.L3
         if tool.trust_status == TrustStatus.UNTRUSTED.value and not has_approval:
             record_security_event(
@@ -166,12 +266,7 @@ class SecureExecutionEngine:
                 )
                 sandbox_mode = "external_mcp"
             else:
-                ver = db.scalar(
-                    select(ToolVersion)
-                    .where(ToolVersion.tool_id == tool.id, ToolVersion.is_active.is_(True))
-                    .order_by(ToolVersion.created_at.desc())
-                    .limit(1)
-                )
+                ver = active_version
                 if ver is None or not ver.source_code:
                     raise ValidationFailureError(
                         f"Tool '{native_key}' has no executable handler or stored sandbox source code."

@@ -1,14 +1,18 @@
 """Isolated subprocess sandbox runner for untrusted/generated Python tools.
 
-Defense-in-depth controls applied:
+Defense-in-depth controls applied by the built-in development backend:
 1. Mandatory AST static analysis allowlist before spawning.
 2. Minimal stripped environment (zero host secrets exposed).
 3. Ephemeral isolated working directory cleaned up after exit.
 4. Runtime memory limit monitoring and hard timeout termination via psutil.
 5. Output truncation cap to prevent memory exhaustion.
 6. Explicit reporting of isolation mode (`isolated_subprocess_ast_sandbox`).
-   For multi-tenant untrusted production workloads on Linux, run workers inside
-   hardened containers / gVisor / Firecracker microVMs in addition to this runner.
+
+Backends are pluggable via ``register_sandbox_backend``. Production refuses to
+run on the development subprocess backend: a hardened backend (for example a
+container/microVM runtime) must be explicitly registered and configured via
+``SANDBOX_BACKEND``. Missing or non-hardened production backends fail closed;
+the runner never silently downgrades to a weaker isolation mode.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +38,8 @@ from execution.sandbox.static_analyzer import ALLOWED_IMPORTS, analyze_python_co
 
 _MAX_OUTPUT_BYTES = 256_000
 
+DEVELOPMENT_SANDBOX_BACKEND = "isolated_subprocess_ast_sandbox"
+
 
 @dataclass
 class SandboxResult:
@@ -41,10 +48,78 @@ class SandboxResult:
     error: str | None
     duration_ms: float
     peak_memory_mb: float
-    sandbox_mode: str = "isolated_subprocess_ast_sandbox"
+    sandbox_mode: str = DEVELOPMENT_SANDBOX_BACKEND
     timed_out: bool = False
     memory_exceeded: bool = False
     static_report: dict[str, Any] | None = None
+    attestation: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class SandboxBackend:
+    """Registered sandbox execution backend and its declared isolation properties."""
+
+    name: str
+    runner: Callable[..., SandboxResult]
+    hardened: bool
+    isolation_class: str
+    attestation: dict[str, Any]
+
+
+_BACKENDS: dict[str, SandboxBackend] = {}
+
+
+def register_sandbox_backend(
+    name: str,
+    runner: Callable[..., SandboxResult],
+    *,
+    hardened: bool,
+    isolation_class: str,
+    attestation: dict[str, Any] | None = None,
+) -> SandboxBackend:
+    """Register an execution backend (used by hardened production deployments/tests)."""
+    normalized = (name or "").strip().lower()
+    if not normalized:
+        raise ValueError("Sandbox backend name is required.")
+    backend = SandboxBackend(
+        name=normalized,
+        runner=runner,
+        hardened=bool(hardened),
+        isolation_class=isolation_class,
+        attestation=dict(attestation or {"class": isolation_class, "hardened": bool(hardened)}),
+    )
+    _BACKENDS[normalized] = backend
+    return backend
+
+
+def available_sandbox_backends() -> list[dict[str, Any]]:
+    """Return capability/attestation metadata for all registered backends."""
+    return [
+        {
+            "name": backend.name,
+            "hardened": backend.hardened,
+            "isolation_class": backend.isolation_class,
+            "attestation": dict(backend.attestation),
+        }
+        for backend in _BACKENDS.values()
+    ]
+
+
+def sandbox_capabilities() -> dict[str, Any]:
+    """Describe the configured sandbox backend and production readiness."""
+    settings = get_settings()
+    configured = (settings.sandbox_backend or "").strip().lower()
+    backend = _BACKENDS.get(configured)
+    return {
+        "configured_backend": configured,
+        "available": backend is not None,
+        "hardened": bool(backend and backend.hardened),
+        "isolation_class": backend.isolation_class if backend else "unavailable",
+        "attestation": dict(backend.attestation) if backend else None,
+        "environment": settings.app_env,
+        "production_ready": bool(backend and backend.hardened),
+        "backends": available_sandbox_backends(),
+    }
 
 
 def _kill_process_tree(pid: int) -> None:
@@ -57,14 +132,14 @@ def _kill_process_tree(pid: int) -> None:
         pass
 
 
-def execute_python_in_sandbox(
+def _execute_isolated_subprocess(
     source_code: str,
     params: dict[str, Any],
     *,
     timeout_seconds: float | None = None,
     memory_limit_mb: int | None = None,
 ) -> SandboxResult:
-    """Validate and run Python tool source inside an isolated subprocess."""
+    """Built-in development backend: AST analysis + isolated subprocess execution."""
     settings = get_settings()
     timeout = timeout_seconds if timeout_seconds is not None else settings.sandbox_timeout_seconds
     mem_limit = memory_limit_mb if memory_limit_mb is not None else settings.sandbox_memory_mb
@@ -82,8 +157,7 @@ def execute_python_in_sandbox(
     boot_file = work_dir / "_bootstrap.py"
     tool_file.write_text(source_code, encoding="utf-8")
 
-    # Wait: _bootstrap needs real open/compile/exec captured BEFORE deleting builtins!
-    # Fix cleanly by capturing _real_compile/_real_exec/_orig_open before delattr.
+    # Capture real open/compile/exec BEFORE deleting builtins.
     bootstrap_code = (
         "import builtins, json, sys\n"
         f"ALLOWED_IMPORTS = {set(ALLOWED_IMPORTS)!r}\n"
@@ -245,3 +319,61 @@ def execute_python_in_sandbox(
         )
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+register_sandbox_backend(
+    DEVELOPMENT_SANDBOX_BACKEND,
+    _execute_isolated_subprocess,
+    hardened=False,
+    isolation_class="process_ast_allowlist_development",
+    attestation={
+        "class": "process_ast_allowlist_development",
+        "hardened": False,
+        "note": "Development/single-tenant isolation only; not a hardened production boundary.",
+    },
+)
+
+
+def resolve_sandbox_backend(settings: Any | None = None) -> SandboxBackend:
+    """Resolve the configured backend, failing closed when unavailable or unsafe."""
+    cfg = settings or get_settings()
+    name = (cfg.sandbox_backend or "").strip().lower()
+    backend = _BACKENDS.get(name)
+    if backend is None:
+        raise SecurityViolationError(
+            f"Configured sandbox backend '{name}' is not available; refusing to execute untrusted code.",
+            details={"sandbox_backend": name, "available": sorted(_BACKENDS)},
+        )
+    if cfg.is_production and not backend.hardened:
+        raise SecurityViolationError(
+            f"Sandbox backend '{name}' is not a hardened production isolation boundary; "
+            "refusing execution in production. Register and configure a hardened backend "
+            "(for example a container/microVM runtime) via SANDBOX_BACKEND.",
+            details={
+                "sandbox_backend": name,
+                "hardened": backend.hardened,
+                "isolation_class": backend.isolation_class,
+            },
+        )
+    return backend
+
+
+def execute_python_in_sandbox(
+    source_code: str,
+    params: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+    memory_limit_mb: int | None = None,
+) -> SandboxResult:
+    """Validate and run Python tool source using the configured sandbox backend."""
+    settings = get_settings()
+    backend = resolve_sandbox_backend(settings)
+    result = backend.runner(
+        source_code,
+        params,
+        timeout_seconds=timeout_seconds,
+        memory_limit_mb=memory_limit_mb,
+    )
+    result.sandbox_mode = backend.name
+    result.attestation = dict(backend.attestation)
+    return result
