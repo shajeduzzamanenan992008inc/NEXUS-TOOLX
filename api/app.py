@@ -19,6 +19,7 @@ from agents.evaluation.engine import CapabilityAssessmentEngine
 from agents.gateway.engine import UniversalAgentGateway
 from agents.pipeline import AgentExecutionPipeline
 from agents.specialists.roster import SPECIALIST_PROFILES
+from api.autonomous import router as autonomous_router
 from api.deps import get_current_principal
 from api.registries import router as registries_router
 from api.schemas import (
@@ -71,6 +72,7 @@ from engines.composition.engine import ToolCompositionEngine
 from engines.federation.engine import McpFederationEngine
 from engines.lifecycle.engine import ToolLifecycleEngine
 from engines.research.engine import KnowledgeSynthesisEngine, ResearchIntelligenceEngine
+from engines.reverse_engineering.catalog import provider_inventory, search_catalog
 from engines.reverse_engineering.engine import AuthorizedReverseEngineeringEngine
 from engines.security.engine import SecurityIntelligenceEngine
 from engines.simulation.engine import PredictionSimulationEngine
@@ -100,6 +102,7 @@ from models.providers.adapters import (
 )
 from models.router.engine import ModelIntelligenceRouter, RoutingRequirements
 from registry.metadata.native_tools import register_all_native_handlers, seed_native_tools
+from registry.metadata.re_tools import register_re_handlers, seed_re_tools
 from registry.registries import RegistryStructureService
 from registry.service import ToolRegistryService
 from storage.cache import get_cache
@@ -137,9 +140,11 @@ async def _lifespan(_app: FastAPI):
             raise RuntimeError("Unsafe production configuration: " + "; ".join(errors))
     init_db()
     register_all_native_handlers()
+    register_re_handlers()
     with session_scope() as db:
         tenant = ensure_default_tenant_and_bootstrap_admin(db)
         seed_native_tools(db, tenant.id)
+        seed_re_tools(db, tenant.id)
         seed_default_providers(db, tenant.id)
     yield
 
@@ -225,6 +230,7 @@ def create_app() -> FastAPI:
     app.include_router(tool_center_router, prefix=prefix)
     app.include_router(tool_intelligence_router, prefix=prefix)
     app.include_router(registries_router, prefix=prefix)
+    app.include_router(autonomous_router, prefix=prefix)
 
     # ---------------- HEALTH & METADATA ----------------
     @app.get(f"{prefix}/health")
@@ -999,6 +1005,35 @@ def create_app() -> FastAPI:
     @app.post(f"{prefix}/reverse-engineering/format")
     def re_format(body: ReverseEngFormatRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
         return re_engine.identify_file_format(db, principal=principal, header_hex=body.header_hex, objective=body.objective)
+
+    @app.get(f"{prefix}/reverse-engineering/providers")
+    def re_providers(principal: Principal = Depends(get_current_principal)) -> dict[str, Any]:
+        require_scope(principal, "tools:read")
+        return {
+            "providers": provider_inventory(),
+            "policy": "Unavailable providers are never marked verified; real-provider compatibility requires installed authorized tools.",
+        }
+
+    @app.get(f"{prefix}/reverse-engineering/catalog")
+    def re_catalog(
+        query: str = "",
+        family: str = "",
+        provider: str = "",
+        artifact_format: str = "",
+        page: int = 1,
+        page_size: int = 25,
+        principal: Principal = Depends(get_current_principal),
+    ) -> dict[str, Any]:
+        require_scope(principal, "tools:read")
+        return search_catalog(
+            query=query,
+            family=family,
+            provider=provider,
+            artifact_format=artifact_format,
+            page=page,
+            page_size=page_size,
+            include_provider_status=True,
+        )
 
     # ---------------- SECURITY, APPROVALS, AUDIT ----------------
     @app.get(f"{prefix}/security/posture")

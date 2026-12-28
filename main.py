@@ -19,14 +19,16 @@ def _cmd_init_db() -> None:
     from execution.permissions.auth import ensure_default_tenant_and_bootstrap_admin
     from models.capability_profiles.defaults import seed_default_providers
     from registry.metadata.native_tools import seed_native_tools
+    from registry.metadata.re_tools import seed_re_tools
     from storage.database import init_db, session_scope
 
     init_db()
     with session_scope() as db:
         tenant = ensure_default_tenant_and_bootstrap_admin(db)
         tools_added = seed_native_tools(db, tenant.id)
+        re_seeded = seed_re_tools(db, tenant.id)
         providers_added = seed_default_providers(db, tenant.id)
-    print(json.dumps({"status": "initialized", "tenant": tenant.slug, "native_tools_seeded": tools_added, "providers_seeded": providers_added}))
+    print(json.dumps({"status": "initialized", "tenant": tenant.slug, "native_tools_seeded": tools_added, "reverse_engineering_tools": re_seeded, "providers_seeded": providers_added}))
 
 
 def _print_integration_report(command: str, report: dict) -> None:

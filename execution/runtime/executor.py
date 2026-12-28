@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.config import get_settings
 from core.errors import (
+    AuthorizationError,
     NotFoundError,
     SecurityViolationError,
     ValidationFailureError,
@@ -282,7 +283,7 @@ class SecureExecutionEngine:
                 else:
                     status = "timeout" if sbx.timed_out else "failed"
                     error_msg = sbx.error
-        except (SecurityViolationError, ValidationFailureError):
+        except (AuthorizationError, SecurityViolationError, ValidationFailureError):
             raise
         except Exception as exc:
             status = "failed"

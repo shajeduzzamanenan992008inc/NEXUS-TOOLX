@@ -50,6 +50,9 @@ class UniversalToolDiscoveryEngine:
         trust_status: str | None = None,
         include_benchmark: bool = False,
         include_revoked: bool = False,
+        provider: str | None = None,
+        family: str | None = None,
+        artifact_format: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> dict[str, Any]:
@@ -87,7 +90,11 @@ class UniversalToolDiscoveryEngine:
                     )
                 )
 
-        total = db.scalar(select(func.count(ToolRegistryRecord.id)).where(*filters)) or 0
+        tag_filters = {
+            key: value.strip().lower()
+            for key, value in (("provider", provider), ("family", family), ("format", artifact_format))
+            if value and value.strip()
+        }
         stmt = (
             select(ToolRegistryRecord)
             .where(*filters)
@@ -96,10 +103,22 @@ class UniversalToolDiscoveryEngine:
                 ToolRegistryRecord.usage_count.desc(),
                 ToolRegistryRecord.updated_at.desc(),
             )
-            .offset((page - 1) * page_size)
-            .limit(page_size)
         )
-        items = list(db.scalars(stmt))
+        if tag_filters:
+            candidates = list(db.scalars(stmt.limit(10000)))
+            matched = [
+                tool
+                for tool in candidates
+                if all(
+                    f"{key}:{value}" in {str(tag).strip().lower() for tag in (tool.tags or [])}
+                    for key, value in tag_filters.items()
+                )
+            ]
+            total = len(matched)
+            items = matched[(page - 1) * page_size : page * page_size]
+        else:
+            total = db.scalar(select(func.count(ToolRegistryRecord.id)).where(*filters)) or 0
+            items = list(db.scalars(stmt.offset((page - 1) * page_size).limit(page_size)))
 
         return {
             "total": int(total),
@@ -184,6 +203,20 @@ class UniversalToolDiscoveryEngine:
             "source_mcp_server": tool.source_mcp_server,
             "original_tool_id": tool.original_tool_id,
             "runtime_requirements": tool.runtime_requirements or {},
+            "risk_level": next(
+                (str(tag).split(":", 1)[1] for tag in (tool.tags or []) if str(tag).startswith("risk:")),
+                None,
+            ),
+            "providers": sorted(
+                str(tag).split(":", 1)[1] for tag in (tool.tags or []) if str(tag).startswith("provider:")
+            ),
+            "family": next(
+                (str(tag).split(":", 1)[1] for tag in (tool.tags or []) if str(tag).startswith("family:")),
+                None,
+            ),
+            "artifact_formats": sorted(
+                str(tag).split(":", 1)[1] for tag in (tool.tags or []) if str(tag).startswith("format:")
+            ),
             "created_at": tool.created_at.isoformat() if tool.created_at else None,
             "updated_at": tool.updated_at.isoformat() if tool.updated_at else None,
         }
