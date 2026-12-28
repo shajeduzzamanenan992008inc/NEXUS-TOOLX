@@ -1,0 +1,784 @@
+{
+  "tenant": "default",
+  "providers": [
+    {
+      "id": "5e02103e-f2a3-4f41-80d1-2e802e735868",
+      "name": "anthropic",
+      "provider_type": "anthropic",
+      "is_local": false,
+      "is_real_model": true,
+      "enabled": true,
+      "configured": false,
+      "health_status": "unverified",
+      "live_verified": false,
+      "available": false,
+      "deterministic_fallback_available": false,
+      "rate_limit_rpm": 60,
+      "credits_status": "not_probed",
+      "last_health_error": null
+    },
+    {
+      "id": "a8df6241-743d-4649-be8d-e377014499bf",
+      "name": "gemini",
+      "provider_type": "gemini",
+      "is_local": false,
+      "is_real_model": true,
+      "enabled": true,
+      "configured": false,
+      "health_status": "unverified",
+      "live_verified": false,
+      "available": false,
+      "deterministic_fallback_available": false,
+      "rate_limit_rpm": 60,
+      "credits_status": "not_probed",
+      "last_health_error": null
+    },
+    {
+      "id": "99b4b749-b0e9-4641-884f-ea3590fcb789",
+      "name": "nexus-local-deterministic",
+      "provider_type": "local_deterministic",
+      "is_local": true,
+      "is_real_model": false,
+      "enabled": true,
+      "configured": true,
+      "health_status": "ready",
+      "live_verified": false,
+      "available": false,
+      "deterministic_fallback_available": true,
+      "rate_limit_rpm": 60,
+      "credits_status": "not_probed",
+      "last_health_error": null
+    },
+    {
+      "id": "a321d604-e3a3-4838-b777-bacfed7f6adb",
+      "name": "ollama-local",
+      "provider_type": "ollama",
+      "is_local": true,
+      "is_real_model": true,
+      "enabled": true,
+      "configured": true,
+      "health_status": "unverified",
+      "live_verified": false,
+      "available": false,
+      "deterministic_fallback_available": false,
+      "rate_limit_rpm": 60,
+      "credits_status": "not_probed",
+      "last_health_error": null
+    },
+    {
+      "id": "ad6d9da2-c53f-43f5-8dd3-9cd41be75db9",
+      "name": "openai",
+      "provider_type": "openai",
+      "is_local": false,
+      "is_real_model": true,
+      "enabled": true,
+      "configured": false,
+      "health_status": "unverified",
+      "live_verified": false,
+      "available": false,
+      "deterministic_fallback_available": false,
+      "rate_limit_rpm": 60,
+      "credits_status": "not_probed",
+      "last_health_error": null
+    }
+  ],
+  "classifications": {
+    "INCOMPLETE": 149,
+    "NEEDS_REPAIR": 33,
+    "PROVIDER_UNAVAILABLE": 84,
+    "SANDBOX_BLOCKED": 30
+  },
+  "sample_tasks": [
+    {
+      "tool_id": "f664ba69-605a-4e1b-8826-f91e97e8434e",
+      "canonical_id": "nexus.re.act_on_build_computer",
+      "name": "act_on_build_computer",
+      "family": "desktop-build",
+      "source_path": "src/contracts/desktopBuildToolContracts.ts",
+      "source_commit": "a155cecd96e1b93a838cc278d74d9c9b45b06276",
+      "source_excerpt_sha256": "d4ce726740aed269379e1eb7801fefcde7101cb7574b06cffb471a008a703a28",
+      "license_spdx": "MIT",
+      "license_ok": true,
+      "providers": {
+        "host-process": "BLOCKED"
+      },
+      "provider_blocked": [
+        "host-process"
+      ],
+      "provider_unavailable": [],
+      "provider_available_unverified": [],
+      "registry_scope_before": "temporary",
+      "registry_scope_after": "temporary",
+      "registry_status_unchanged": true,
+      "promoted": false,
+      "newly_created": false,
+      "repaired": false,
+      "requirement": "NEXUS-native adapter, schema validation, independent security review, sandbox functional tests, benchmark and duplicate check",
+      "reason": "Provider requires blocked host-process execution; hardened sandbox is unavailable.",
+      "delegation_id": null,
+      "delegation_protocol": null,
+      "specialists": {
+        "compatibility": {
+          "role": "compatibility_agent",
+          "name": "Compatibility Agent",
+          "status": "completed",
+          "duration_ms": 0.032,
+          "permissions": [
+            "tools:read",
+            "agents:read"
+          ],
+          "output": {
+            "compatible": false,
+            "blocked_providers": [
+              "host-process"
+            ],
+            "runtime_compatible": true
+          }
+        },
+        "independent_security": {
+          "role": "independent_security",
+          "name": "Independent Security Agent",
+          "status": "completed",
+          "duration_ms": 0.016,
+          "permissions": [
+            "security:read",
+            "audit:read",
+            "tools:read"
+          ],
+          "output": {
+            "veto": true,
+            "findings": [],
+            "reasons": [
+              "hardened_sandbox_not_verified"
+            ],
+            "independent": true
+          }
+        },
+        "functional_testing": {
+          "role": "functional_testing",
+          "name": "Functional Testing Agent",
+          "status": "completed",
+          "duration_ms": 0.013,
+          "permissions": [
+            "tools:test",
+            "tools:execute"
+          ],
+          "output": {
+            "verified": false,
+            "reason": "tests_incomplete_or_failed",
+            "passed": 0,
+            "failed": 0,
+            "blocked": 1,
+            "accepted_as_verification": false
+          }
+        },
+        "autonomous_tool_builder": {
+          "role": "autonomous_tool_builder",
+          "name": "Autonomous Tool Builder Agent",
+          "status": "completed",
+          "duration_ms": 0.016,
+          "permissions": [
+            "tools:create",
+            "tools:test"
+          ],
+          "output": {
+            "reuse": false,
+            "self_created": false,
+            "reason": "Provider requires blocked host-process execution; hardened sandbox is unavailable.",
+            "delegation": {
+              "protocol": "NEXUS_TOOL_DELEGATION_V1",
+              "message_type": "tool_delegation_request",
+              "capability": "act_on_build_computer",
+              "fallback_allowed": false
+            }
+          }
+        }
+      },
+      "provider_assignment": {
+        "available": false,
+        "blocked": true,
+        "reason": "no_configured_probed_healthy_provider",
+        "task_type": "software_engineering",
+        "candidates_considered": 1
+      },
+      "blockers": [
+        "provider_blocked:host-process",
+        "native_adapter_missing",
+        "hardened_sandbox_not_verified"
+      ],
+      "documentation": {
+        "role": "documentation_agent",
+        "name": "Documentation Agent",
+        "status": "completed",
+        "duration_ms": 0.082,
+        "permissions": [
+          "tools:read",
+          "audit:read"
+        ],
+        "output": {
+          "documented": true,
+          "evidence_keys": [
+            "blockers",
+            "canonical_id",
+            "delegation_id",
+            "delegation_protocol",
+            "family",
+            "license_ok",
+            "license_spdx",
+            "name",
+            "newly_created",
+            "promoted",
+            "provider_assignment",
+            "provider_available_unverified",
+            "provider_blocked",
+            "provider_unavailable",
+            "providers",
+            "reason",
+            "registry_scope_after",
+            "registry_scope_before",
+            "registry_status_unchanged",
+            "repaired",
+            "requirement",
+            "source_commit",
+            "source_excerpt_sha256",
+            "source_path",
+            "specialists",
+            "tool_id"
+          ],
+          "classification": "",
+          "blockers": [
+            "provider_blocked:host-process",
+            "native_adapter_missing",
+            "hardened_sandbox_not_verified"
+          ]
+        }
+      },
+      "tool": "act_on_build_computer"
+    },
+    {
+      "tool_id": "1f4d4d70-0d13-48f8-8ef1-5489b9b1163c",
+      "canonical_id": "nexus.re.address_name",
+      "name": "address_name",
+      "family": "official",
+      "source_path": "src/contracts/officialToolContracts.ts",
+      "source_commit": "a155cecd96e1b93a838cc278d74d9c9b45b06276",
+      "source_excerpt_sha256": "5bb4faa5f628323e4cd3aa9cb5a07549c2e587213482a2fe81c8fac9e5a7313c",
+      "license_spdx": "MIT",
+      "license_ok": true,
+      "providers": {
+        "nexus-native": "VERIFIED"
+      },
+      "provider_blocked": [],
+      "provider_unavailable": [],
+      "provider_available_unverified": [],
+      "registry_scope_before": "temporary",
+      "registry_scope_after": "temporary",
+      "registry_status_unchanged": true,
+      "promoted": false,
+      "newly_created": false,
+      "repaired": false,
+      "requirement": "NEXUS-native adapter, schema validation, independent security review, sandbox functional tests, benchmark and duplicate check",
+      "reason": "NEXUS-native source contract exists, but no verified native adapter is implemented.",
+      "delegation_id": "f5048c2d-ced5-43ef-9634-db489b220bd5",
+      "delegation_protocol": "NEXUS_TOOL_DELEGATION_V1",
+      "specialists": {
+        "compatibility": {
+          "role": "compatibility_agent",
+          "name": "Compatibility Agent",
+          "status": "completed",
+          "duration_ms": 0.016,
+          "permissions": [
+            "tools:read",
+            "agents:read"
+          ],
+          "output": {
+            "compatible": true,
+            "blocked_providers": [],
+            "runtime_compatible": true
+          }
+        },
+        "independent_security": {
+          "role": "independent_security",
+          "name": "Independent Security Agent",
+          "status": "completed",
+          "duration_ms": 0.011,
+          "permissions": [
+            "security:read",
+            "audit:read",
+            "tools:read"
+          ],
+          "output": {
+            "veto": true,
+            "findings": [],
+            "reasons": [
+              "hardened_sandbox_not_verified"
+            ],
+            "independent": true
+          }
+        },
+        "functional_testing": {
+          "role": "functional_testing",
+          "name": "Functional Testing Agent",
+          "status": "completed",
+          "duration_ms": 0.014,
+          "permissions": [
+            "tools:test",
+            "tools:execute"
+          ],
+          "output": {
+            "verified": false,
+            "reason": "tests_incomplete_or_failed",
+            "passed": 0,
+            "failed": 0,
+            "blocked": 1,
+            "accepted_as_verification": false
+          }
+        },
+        "autonomous_tool_builder": {
+          "role": "autonomous_tool_builder",
+          "name": "Autonomous Tool Builder Agent",
+          "status": "completed",
+          "duration_ms": 0.013,
+          "permissions": [
+            "tools:create",
+            "tools:test"
+          ],
+          "output": {
+            "reuse": false,
+            "self_created": false,
+            "reason": "NEXUS-native source contract exists, but no verified native adapter is implemented.",
+            "delegation": {
+              "protocol": "NEXUS_TOOL_DELEGATION_V1",
+              "message_type": "tool_delegation_request",
+              "capability": "address_name",
+              "fallback_allowed": true
+            }
+          }
+        }
+      },
+      "provider_assignment": {
+        "available": false,
+        "blocked": true,
+        "reason": "no_configured_probed_healthy_provider",
+        "task_type": "software_engineering",
+        "candidates_considered": 1
+      },
+      "blockers": [
+        "native_adapter_missing",
+        "hardened_sandbox_not_verified"
+      ],
+      "documentation": {
+        "role": "documentation_agent",
+        "name": "Documentation Agent",
+        "status": "completed",
+        "duration_ms": 0.027,
+        "permissions": [
+          "tools:read",
+          "audit:read"
+        ],
+        "output": {
+          "documented": true,
+          "evidence_keys": [
+            "blockers",
+            "canonical_id",
+            "delegation_id",
+            "delegation_protocol",
+            "family",
+            "license_ok",
+            "license_spdx",
+            "name",
+            "newly_created",
+            "promoted",
+            "provider_assignment",
+            "provider_available_unverified",
+            "provider_blocked",
+            "provider_unavailable",
+            "providers",
+            "reason",
+            "registry_scope_after",
+            "registry_scope_before",
+            "registry_status_unchanged",
+            "repaired",
+            "requirement",
+            "source_commit",
+            "source_excerpt_sha256",
+            "source_path",
+            "specialists",
+            "tool_id"
+          ],
+          "classification": "",
+          "blockers": [
+            "native_adapter_missing",
+            "hardened_sandbox_not_verified"
+          ]
+        }
+      },
+      "tool": "address_name"
+    },
+    {
+      "tool_id": "f41667d9-08e5-4178-9731-e0ec9afdabf4",
+      "canonical_id": "nexus.re.address_to_file_offset",
+      "name": "address_to_file_offset",
+      "family": "hopper-memory",
+      "source_path": "src/contracts/hopperMemoryContracts.ts",
+      "source_commit": "a155cecd96e1b93a838cc278d74d9c9b45b06276",
+      "source_excerpt_sha256": "4d735220eeb71365161f1fc4a964025d7f227a4bd7c7f9f1430ef8c76dc098dc",
+      "license_spdx": "MIT",
+      "license_ok": true,
+      "providers": {
+        "hopper": "UNAVAILABLE"
+      },
+      "provider_blocked": [],
+      "provider_unavailable": [
+        "hopper"
+      ],
+      "provider_available_unverified": [],
+      "registry_scope_before": "temporary",
+      "registry_scope_after": "temporary",
+      "registry_status_unchanged": true,
+      "promoted": false,
+      "newly_created": false,
+      "repaired": false,
+      "requirement": "NEXUS-native adapter, schema validation, independent security review, sandbox functional tests, benchmark and duplicate check",
+      "reason": "Required provider binary/runtime is unavailable: hopper",
+      "delegation_id": null,
+      "delegation_protocol": null,
+      "specialists": {
+        "compatibility": {
+          "role": "compatibility_agent",
+          "name": "Compatibility Agent",
+          "status": "completed",
+          "duration_ms": 0.015,
+          "permissions": [
+            "tools:read",
+            "agents:read"
+          ],
+          "output": {
+            "compatible": false,
+            "blocked_providers": [
+              "hopper"
+            ],
+            "runtime_compatible": true
+          }
+        },
+        "independent_security": {
+          "role": "independent_security",
+          "name": "Independent Security Agent",
+          "status": "completed",
+          "duration_ms": 0.007,
+          "permissions": [
+            "security:read",
+            "audit:read",
+            "tools:read"
+          ],
+          "output": {
+            "veto": true,
+            "findings": [],
+            "reasons": [
+              "hardened_sandbox_not_verified"
+            ],
+            "independent": true
+          }
+        },
+        "functional_testing": {
+          "role": "functional_testing",
+          "name": "Functional Testing Agent",
+          "status": "completed",
+          "duration_ms": 0.01,
+          "permissions": [
+            "tools:test",
+            "tools:execute"
+          ],
+          "output": {
+            "verified": false,
+            "reason": "tests_incomplete_or_failed",
+            "passed": 0,
+            "failed": 0,
+            "blocked": 1,
+            "accepted_as_verification": false
+          }
+        },
+        "autonomous_tool_builder": {
+          "role": "autonomous_tool_builder",
+          "name": "Autonomous Tool Builder Agent",
+          "status": "completed",
+          "duration_ms": 0.01,
+          "permissions": [
+            "tools:create",
+            "tools:test"
+          ],
+          "output": {
+            "reuse": false,
+            "self_created": false,
+            "reason": "Required provider binary/runtime is unavailable: hopper",
+            "delegation": {
+              "protocol": "NEXUS_TOOL_DELEGATION_V1",
+              "message_type": "tool_delegation_request",
+              "capability": "address_to_file_offset",
+              "fallback_allowed": false
+            }
+          }
+        }
+      },
+      "provider_assignment": {
+        "available": false,
+        "blocked": true,
+        "reason": "no_configured_probed_healthy_provider",
+        "task_type": "software_engineering",
+        "candidates_considered": 1
+      },
+      "blockers": [
+        "provider_unavailable:hopper",
+        "native_adapter_missing",
+        "hardened_sandbox_not_verified"
+      ],
+      "documentation": {
+        "role": "documentation_agent",
+        "name": "Documentation Agent",
+        "status": "completed",
+        "duration_ms": 0.016,
+        "permissions": [
+          "tools:read",
+          "audit:read"
+        ],
+        "output": {
+          "documented": true,
+          "evidence_keys": [
+            "blockers",
+            "canonical_id",
+            "delegation_id",
+            "delegation_protocol",
+            "family",
+            "license_ok",
+            "license_spdx",
+            "name",
+            "newly_created",
+            "promoted",
+            "provider_assignment",
+            "provider_available_unverified",
+            "provider_blocked",
+            "provider_unavailable",
+            "providers",
+            "reason",
+            "registry_scope_after",
+            "registry_scope_before",
+            "registry_status_unchanged",
+            "repaired",
+            "requirement",
+            "source_commit",
+            "source_excerpt_sha256",
+            "source_path",
+            "specialists",
+            "tool_id"
+          ],
+          "classification": "",
+          "blockers": [
+            "provider_unavailable:hopper",
+            "native_adapter_missing",
+            "hardened_sandbox_not_verified"
+          ]
+        }
+      },
+      "tool": "address_to_file_offset"
+    },
+    {
+      "tool_id": "112d8201-cd58-4e17-8416-0160dd97280f",
+      "canonical_id": "nexus.re.analyze_web_bundle",
+      "name": "analyze_web_bundle",
+      "family": "browser",
+      "source_path": "src/contracts/browserToolContracts.ts",
+      "source_commit": "a155cecd96e1b93a838cc278d74d9c9b45b06276",
+      "source_excerpt_sha256": "e60eb9ae32d3152b2f23d063489b58071f206b424278b9729105896d08bcd0cf",
+      "license_spdx": "MIT",
+      "license_ok": true,
+      "providers": {
+        "playwright": "AVAILABLE_UNVERIFIED"
+      },
+      "provider_blocked": [],
+      "provider_unavailable": [],
+      "provider_available_unverified": [
+        "playwright"
+      ],
+      "registry_scope_before": "temporary",
+      "registry_scope_after": "temporary",
+      "registry_status_unchanged": true,
+      "promoted": false,
+      "newly_created": false,
+      "repaired": false,
+      "requirement": "NEXUS-native adapter, schema validation, independent security review, sandbox functional tests, benchmark and duplicate check",
+      "reason": "Provider is available but unverified; no NEXUS-native adapter or compatibility evidence exists.",
+      "delegation_id": "fb36252d-35f9-4d59-8234-9025d373f657",
+      "delegation_protocol": "NEXUS_TOOL_DELEGATION_V1",
+      "specialists": {
+        "compatibility": {
+          "role": "compatibility_agent",
+          "name": "Compatibility Agent",
+          "status": "completed",
+          "duration_ms": 0.011,
+          "permissions": [
+            "tools:read",
+            "agents:read"
+          ],
+          "output": {
+            "compatible": true,
+            "blocked_providers": [],
+            "runtime_compatible": true
+          }
+        },
+        "independent_security": {
+          "role": "independent_security",
+          "name": "Independent Security Agent",
+          "status": "completed",
+          "duration_ms": 0.008,
+          "permissions": [
+            "security:read",
+            "audit:read",
+            "tools:read"
+          ],
+          "output": {
+            "veto": true,
+            "findings": [],
+            "reasons": [
+              "hardened_sandbox_not_verified"
+            ],
+            "independent": true
+          }
+        },
+        "functional_testing": {
+          "role": "functional_testing",
+          "name": "Functional Testing Agent",
+          "status": "completed",
+          "duration_ms": 0.01,
+          "permissions": [
+            "tools:test",
+            "tools:execute"
+          ],
+          "output": {
+            "verified": false,
+            "reason": "tests_incomplete_or_failed",
+            "passed": 0,
+            "failed": 0,
+            "blocked": 1,
+            "accepted_as_verification": false
+          }
+        },
+        "autonomous_tool_builder": {
+          "role": "autonomous_tool_builder",
+          "name": "Autonomous Tool Builder Agent",
+          "status": "completed",
+          "duration_ms": 0.01,
+          "permissions": [
+            "tools:create",
+            "tools:test"
+          ],
+          "output": {
+            "reuse": false,
+            "self_created": false,
+            "reason": "Provider is available but unverified; no NEXUS-native adapter or compatibility evidence exists.",
+            "delegation": {
+              "protocol": "NEXUS_TOOL_DELEGATION_V1",
+              "message_type": "tool_delegation_request",
+              "capability": "analyze_web_bundle",
+              "fallback_allowed": true
+            }
+          }
+        }
+      },
+      "provider_assignment": {
+        "available": false,
+        "blocked": true,
+        "reason": "no_configured_probed_healthy_provider",
+        "task_type": "software_engineering",
+        "candidates_considered": 1
+      },
+      "blockers": [
+        "native_adapter_missing",
+        "hardened_sandbox_not_verified"
+      ],
+      "documentation": {
+        "role": "documentation_agent",
+        "name": "Documentation Agent",
+        "status": "completed",
+        "duration_ms": 0.03,
+        "permissions": [
+          "tools:read",
+          "audit:read"
+        ],
+        "output": {
+          "documented": true,
+          "evidence_keys": [
+            "blockers",
+            "canonical_id",
+            "delegation_id",
+            "delegation_protocol",
+            "family",
+            "license_ok",
+            "license_spdx",
+            "name",
+            "newly_created",
+            "promoted",
+            "provider_assignment",
+            "provider_available_unverified",
+            "provider_blocked",
+            "provider_unavailable",
+            "providers",
+            "reason",
+            "registry_scope_after",
+            "registry_scope_before",
+            "registry_status_unchanged",
+            "repaired",
+            "requirement",
+            "source_commit",
+            "source_excerpt_sha256",
+            "source_path",
+            "specialists",
+            "tool_id"
+          ],
+          "classification": "",
+          "blockers": [
+            "native_adapter_missing",
+            "hardened_sandbox_not_verified"
+          ]
+        }
+      },
+      "tool": "analyze_web_bundle"
+    }
+  ],
+  "providers_live_available": 0,
+  "providers_total": 5,
+  "providers_deterministic_non_llm": [
+    "nexus-local-deterministic"
+  ],
+  "registry_baseline": {
+    "global": 6,
+    "temporary": 296
+  },
+  "rea_temporary_tools": 296,
+  "rea_global_tools": 6,
+  "mission_id": "444e44c7-e262-4d22-a653-919266ab5be4",
+  "mission_status": "completed",
+  "total_tasks": 296,
+  "completed": 296,
+  "failed": 0,
+  "delegation_records": 182,
+  "registry_after_run": {
+    "global": 6,
+    "temporary": 296
+  },
+  "registry_scope_mutated_by_mission": false,
+  "summary": {
+    "mission_type": "rea_temporary_recovery",
+    "total_tasks": 296,
+    "completed_tasks": 296,
+    "failed_tasks": 0,
+    "classifications": {
+      "INCOMPLETE": 149,
+      "NEEDS_REPAIR": 33,
+      "PROVIDER_UNAVAILABLE": 84,
+      "SANDBOX_BLOCKED": 30
+    },
+    "promoted_tools": 0,
+    "registry_mutated": false,
+    "note": "Mission evidence only; Global promotion remains gated by registry backend policy."
+  }
+}

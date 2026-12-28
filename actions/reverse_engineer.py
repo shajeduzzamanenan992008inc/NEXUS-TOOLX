@@ -300,54 +300,51 @@ def _reverse_engineer_binary(
     if not path.exists():
         return f"Error: Target path does not exist: {target_path}"
 
-    from actions.rea_mcp_client import get_rea_client
-    rea = get_rea_client()
+    import json
+
+    from core.types import AutonomyLevel, Principal, UserRole
+    from engines.reverse_engineering.native_analyzers import (
+        inspect_binary_layout as native_inspect_binary_layout,
+    )
 
     target_name = path.name
     ext = path.suffix.lower()
-
     if player and hasattr(player, "write_log"):
-        player.write_log(f"🔬 [RE Engine] Launching REA analysis on binary: {target_name}...")
+        player.write_log(f"🔬 [NEXUS RE] Running native NEXUS analysis on: {target_name}...")
     if speak:
-        speak(f"Dissecting binary {target_name}. Analyzing executable structure and symbols.")
+        speak(f"Dissecting {target_name} with the NEXUS native reverse-engineering adapter.")
 
-    # 1. Electron / JavaScript application inspection
     if path.is_dir() or ext == ".asar":
-        res = rea.analyze_javascript_application(str(path), detail="complete")
-        if not res.get("success"):
-            return f"REA JavaScript Analysis Error: {res.get('error')}"
-
-        text = res.get("text", "")
         return (
-            f"📦 **Electron / JavaScript Reverse Engineering: {target_name}**\n\n"
-            f"{text[:1500]}\n\n"
-            f"Use `reverse_engineer(target='{target_path}', action='remake', feature='{feature}')` to replicate specific modules."
+            f"Electron/JavaScript analysis for {target_name} is cataloged in the NEXUS Temporary Registry "
+            "but has no independently verified native adapter or installed provider yet. "
+            "It is not executable until verification and Global approval complete."
         )
-
-    # 2. WebAssembly inspection
     if ext == ".wasm":
-        res = rea.inspect_wasm(str(path), detail="complete")
-        if not res.get("success"):
-            return f"REA WASM Analysis Error: {res.get('error')}"
-        return f"⚡ **WebAssembly Inspection: {target_name}**\n\n{res.get('text', '')[:1500]}"
-
-    # 3. Native Binary (PE / .exe / .dll)
+        return (
+            f"WebAssembly analysis for {target_name} is cataloged in the NEXUS Temporary Registry "
+            "but has not passed independent native/provider verification. No external REA MCP is used."
+        )
     if action == "decompile" and feature:
-        # Decompile specific procedure or symbol
-        res = rea.analyze_function(str(path), feature)
-        if not res.get("success"):
-            return f"REA Decompilation Error: {res.get('error')}"
-        return f"⚙️ **Decompiled Pseudocode for {feature} in {target_name}**\n\n```c\n{res.get('text', '')[:2000]}\n```"
-
-    # Default: Inspect binary layout, symbols, and mitigations
-    res = rea.inspect_binary_layout(str(path), detail="complete")
-    if not res.get("success"):
-        return f"REA Binary Layout Error: {res.get('error')}"
-
+        return (
+            f"Function decompilation for {feature} in {target_name} requires a verified native provider adapter "
+            "(Ghidra/IDA/Hopper/etc.) that is currently UNAVAILABLE. No external REA MCP is used."
+        )
+    principal = Principal(
+        actor_id="action-reverse-engineer",
+        actor_type="agent",
+        tenant_id="default",
+        role=UserRole.ADMIN,
+        scopes=["*"],
+        autonomy_level=AutonomyLevel.L2,
+    )
+    try:
+        result = native_inspect_binary_layout({"path": str(path.resolve())}, principal, None)
+    except Exception as exc:  # noqa: BLE001 - keep the action fail-closed and actionable
+        return f"NEXUS native binary layout analysis unavailable: {type(exc).__name__}: {exc}"
     return (
-        f"🛡️ **Binary Layout & Security Analysis: {target_name}**\n\n"
-        f"{res.get('text', '')[:1800]}\n\n"
-        f"To decompile a specific function, call `reverse_engineer(target='{target_path}', action='decompile', feature='FunctionName')`."
+        f"🛡️ **NEXUS Native Binary Layout: {target_name}**\n\n"
+        f"{json.dumps(result, indent=2)[:4000]}"
     )
 
 

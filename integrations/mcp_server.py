@@ -20,12 +20,13 @@ from sqlalchemy import select
 
 from agents.collaboration.engine import MultiAgentOrchestrator, TaskContract
 from core.config import get_settings
-from core.errors import AuthenticationError, SecurityViolationError
+from core.errors import AuthenticationError, NotFoundError, SecurityViolationError
 from core.intelligence.catalog import ALL_30_ENGINES
 from core.orchestrator.engine import CognitiveOrchestrator
 from core.types import AutonomyLevel, EpistemicLabel, MemoryCategory, Principal, UserRole
 from core.version import __version__
 from engines.research.engine import ResearchIntelligenceEngine
+from engines.reverse_engineering.catalog import provider_inventory, search_catalog
 from engines.tool_creation.engine import AIToolCreationEngine
 from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
 from execution.permissions.approvals import has_approved_request
@@ -39,8 +40,10 @@ from execution.runtime.executor import SecureExecutionEngine
 from memory.engine import PersistentMemoryEngine
 from models.capability_profiles.defaults import seed_default_providers
 from registry.metadata.native_tools import seed_native_tools
+from registry.metadata.re_tools import NAMESPACE as RE_NAMESPACE
+from registry.metadata.re_tools import register_re_handlers, seed_re_tools
 from storage.database import init_db, session_scope
-from storage.models import Agent, Tenant, User, UserSession
+from storage.models import Agent, Tenant, ToolRegistryRecord, User, UserSession
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +198,15 @@ def create_mcp_server(
     factory = AIToolCreationEngine()
 
     @server.tool(name="nexus_discover_tools", description="Search the NEXUS TOOLX three-level tool registry.")
-    def nexus_discover_tools(query: str = "", category: str = "", page: int = 1, page_size: int = 20) -> str:
+    def nexus_discover_tools(
+        query: str = "",
+        category: str = "",
+        provider: str = "",
+        family: str = "",
+        artifact_format: str = "",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> str:
         with session_scope() as db:
             principal = principal_for(db)
             require_scope(principal, "tools:read")
@@ -204,10 +215,154 @@ def create_mcp_server(
                 principal=principal,
                 query=query,
                 category=category or None,
+                provider=provider or None,
+                family=family or None,
+                artifact_format=artifact_format or None,
                 page=page,
                 page_size=page_size,
             )
             return json.dumps(res, ensure_ascii=False, default=str)
+
+    def execute_re_native_tool(db: Any, principal: Principal, tool_name: str, params: dict[str, Any]) -> str:
+        canonical = f"{RE_NAMESPACE}.{tool_name}"
+        tool = db.scalar(select(ToolRegistryRecord).where(ToolRegistryRecord.canonical_id == canonical))
+        if tool is None:
+            raise NotFoundError(f"Verified NEXUS reverse-engineering tool '{canonical}' is not seeded.")
+        approved = has_approved_request(
+            db,
+            tenant_id=principal.tenant_id,
+            action_type="tool_execute",
+            target_type="tool",
+            target_id=tool.id,
+            requested_by=principal.actor_id,
+        )
+        ex = executor.execute_tool(
+            db, principal=principal, tool_id=tool.id, params=params, has_approval=approved
+        )
+        return json.dumps(
+            {
+                "execution_id": ex.id,
+                "canonical_id": canonical,
+                "status": ex.status,
+                "output": ex.output_payload,
+                "error": ex.error_message,
+                "sandbox_mode": ex.sandbox_mode,
+                "duration_ms": ex.duration_ms,
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+
+    @server.tool(
+        name="nexus_reverse_engineering_providers",
+        description="Show NEXUS-managed reverse-engineering provider availability, versions, host compatibility, and installation guidance.",
+    )
+    def nexus_reverse_engineering_providers() -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            require_scope(principal, "tools:read")
+        return json.dumps(
+            {
+                "providers": provider_inventory(),
+                "policy": "Unavailable providers are never marked verified. External provider compatibility requires real-provider tests.",
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+
+    @server.tool(
+        name="nexus_reverse_engineering_catalog",
+        description="Search the REA-derived NEXUS reverse-engineering catalog by name, capability, provider, family, or artifact format.",
+    )
+    def nexus_reverse_engineering_catalog(
+        query: str = "",
+        family: str = "",
+        provider: str = "",
+        artifact_format: str = "",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            require_scope(principal, "tools:read")
+        result = search_catalog(
+            query=query,
+            family=family,
+            provider=provider,
+            artifact_format=artifact_format,
+            page=page,
+            page_size=page_size,
+            include_provider_status=True,
+        )
+        return json.dumps(result, ensure_ascii=False, default=str)
+
+    @server.tool(
+        name="nexus_re_inspect_binary_layout",
+        description="Inspect a local PE, ELF, or Mach-O file with the verified NEXUS-native reverse-engineering adapter.",
+    )
+    def nexus_re_inspect_binary_layout(path: str) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            return execute_re_native_tool(db, principal, "inspect_binary_layout", {"path": path})
+
+    @server.tool(
+        name="nexus_re_inspect_binary_hardening",
+        description="Inspect static PE/ELF/Mach-O hardening flags with the verified NEXUS-native reverse-engineering adapter.",
+    )
+    def nexus_re_inspect_binary_hardening(path: str) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            return execute_re_native_tool(db, principal, "inspect_binary_hardening", {"path": path})
+
+    @server.tool(
+        name="nexus_re_inspect_byte_entropy",
+        description="Compute bounded Shannon byte entropy for a local file with the verified NEXUS-native adapter.",
+    )
+    def nexus_re_inspect_byte_entropy(path: str, window_bytes: int = 4096) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            return execute_re_native_tool(
+                db, principal, "inspect_byte_entropy", {"path": path, "window_bytes": window_bytes}
+            )
+
+    @server.tool(
+        name="nexus_re_list_strings",
+        description="List bounded printable strings from a local file with credential redaction.",
+    )
+    def nexus_re_list_strings(path: str, min_length: int = 4, limit: int = 200) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            return execute_re_native_tool(
+                db, principal, "list_strings", {"path": path, "min_length": min_length, "limit": limit}
+            )
+
+    @server.tool(
+        name="nexus_re_search_strings",
+        description="Search printable strings in a local file with a literal or bounded regular expression query.",
+    )
+    def nexus_re_search_strings(path: str, query: str, regex: bool = False, limit: int = 100) -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            return execute_re_native_tool(
+                db,
+                principal,
+                "search_strings",
+                {"path": path, "query": query, "regex": regex, "limit": limit},
+            )
+
+    @server.tool(
+        name="nexus_re_inspect_api_contract",
+        description="Inspect an inline or local OpenAPI/Swagger contract without making a network request.",
+    )
+    def nexus_re_inspect_api_contract(spec_json: str = "", path: str = "") -> str:
+        with session_scope() as db:
+            principal = principal_for(db)
+            params: dict[str, Any] = {}
+            if spec_json:
+                params["spec_json"] = spec_json
+            if path:
+                params["path"] = path
+            return execute_re_native_tool(db, principal, "inspect_api_contract", params)
 
     @server.tool(name="nexus_recommend_tools", description="Recommend verified tools matching a task intent.")
     def nexus_recommend_tools(intent: str, limit: int = 5) -> str:
@@ -355,9 +510,11 @@ def create_mcp_server(
 def bootstrap_runtime_data() -> None:
     """Initialize schema and idempotently seed native tools and provider profiles."""
     init_db()
+    register_re_handlers()
     with session_scope() as db:
         tenant = ensure_default_tenant_and_bootstrap_admin(db)
         seed_native_tools(db, tenant.id)
+        seed_re_tools(db, tenant.id)
         seed_default_providers(db, tenant.id)
 
 
