@@ -100,12 +100,11 @@ def api_server(isolated_env: Path):
 
 @pytest.fixture
 def mcp_gateway(isolated_env: Path, tmp_path: Path):
-    """Run the real streamable-http MCP gateway on loopback with its own temporary database."""
+    """Run the real streamable-http MCP gateway on loopback against the isolated test DB."""
     port = _free_port()
     env = os.environ.copy()
     env.update(
         {
-            "DATABASE_URL": "sqlite:///" + (tmp_path / "mcp_gateway.db").as_posix(),
             "SANDBOX_WORK_DIR": str(tmp_path / "gateway_sandbox"),
         }
     )

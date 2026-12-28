@@ -8,14 +8,19 @@ Router, Multi-Agent Orchestrator, Tool Factory, and Secure Execution Runtime.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy import select
 
 from agents.collaboration.engine import MultiAgentOrchestrator, TaskContract
 from core.config import get_settings
+from core.errors import AuthenticationError, SecurityViolationError
 from core.intelligence.catalog import ALL_30_ENGINES
 from core.orchestrator.engine import CognitiveOrchestrator
 from core.types import AutonomyLevel, EpistemicLabel, MemoryCategory, Principal, UserRole
@@ -26,22 +31,111 @@ from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
 from execution.permissions.approvals import has_approved_request
 from execution.permissions.auth import (
     authenticate_api_key,
+    decode_access_token,
     ensure_default_tenant_and_bootstrap_admin,
 )
-from execution.permissions.rbac import default_scopes_for_role
+from execution.permissions.rbac import default_scopes_for_role, require_scope
 from execution.runtime.executor import SecureExecutionEngine
 from memory.engine import PersistentMemoryEngine
 from models.capability_profiles.defaults import seed_default_providers
 from registry.metadata.native_tools import seed_native_tools
 from storage.database import init_db, session_scope
-from storage.models import Tenant
+from storage.models import Agent, Tenant, User, UserSession
+
+logger = logging.getLogger(__name__)
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
-def _resolve_mcp_principal(db: Any) -> Principal:
-    """Resolve authenticated principal from NEXUS_API_KEY env var, or read-only default tenant context."""
+def _normalize_host(host: str) -> str:
+    return host.strip().lower().strip("[]")
+
+
+def _validate_active_principal(db: Any, principal: Principal) -> None:
+    """Reject tokens whose tenant, user, agent, or session has been disabled."""
+    tenant = db.get(Tenant, principal.tenant_id)
+    if tenant is None or tenant.status != "active":
+        raise AuthenticationError("MCP token tenant is not active.")
+    if principal.actor_type == "user":
+        user = db.get(User, principal.actor_id)
+        if user is None or not user.is_active or user.tenant_id != principal.tenant_id:
+            raise AuthenticationError("MCP token user account is not active.")
+    elif principal.actor_type == "agent":
+        agent = db.get(Agent, principal.actor_id)
+        if agent is not None and agent.status != "active":
+            raise AuthenticationError("MCP token agent is not active.")
+    if principal.session_id:
+        session = db.get(UserSession, principal.session_id)
+        if session is None or not session.is_active or session.ended_at is not None:
+            raise AuthenticationError("MCP token session is not active.")
+
+
+def _access_token_for(principal: Principal, raw_token: str) -> AccessToken:
+    return AccessToken(
+        token=raw_token,
+        client_id=principal.actor_id,
+        scopes=list(principal.scopes),
+        subject=principal.actor_id,
+        claims={
+            "iss": "nexus-toolx",
+            "nexus_principal": principal.model_dump(mode="json"),
+        },
+    )
+
+
+class NexusTokenVerifier:
+    """Validate Bearer JWT access tokens or NEXUS API keys for MCP HTTP transport."""
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        raw = (token or "").strip()
+        if not raw:
+            return None
+        try:
+            with session_scope() as db:
+                if raw.startswith("nx_"):
+                    principal = authenticate_api_key(db, raw)
+                else:
+                    principal = decode_access_token(raw)
+                _validate_active_principal(db, principal)
+            return _access_token_for(principal, raw)
+        except Exception as exc:  # noqa: BLE001 - never disclose token verification details
+            logger.info("Rejected MCP bearer token: %s", type(exc).__name__)
+            return None
+
+
+def _principal_from_access_token(access_token: AccessToken | None) -> Principal | None:
+    if access_token is None:
+        return None
+    claims = access_token.claims or {}
+    raw = claims.get("nexus_principal")
+    if not isinstance(raw, dict):
+        raise AuthenticationError("MCP access token is missing principal claims.")
+    principal = Principal.model_validate(raw)
+    if access_token.subject and access_token.subject != principal.actor_id:
+        raise AuthenticationError("MCP access token subject mismatch.")
+    return principal
+
+
+def _resolve_mcp_principal(db: Any, *, require_http_auth: bool = False) -> Principal:
+    """Resolve the authenticated per-request principal, or explicit local stdio context.
+
+    HTTP transport requests must carry a verified Bearer token/populated auth context.
+    Local stdio sessions preserve explicit operator opt-in via NEXUS_API_KEY, and
+    otherwise use a bounded local developer principal (matching pre-auth stdio behavior).
+    """
+    try:
+        access_token = get_access_token()
+    except LookupError:
+        access_token = None
+    token_principal = _principal_from_access_token(access_token)
+    if token_principal is not None:
+        return token_principal
+    if require_http_auth:
+        raise AuthenticationError("MCP HTTP requests require a valid Bearer token or API key.")
     raw_key = os.getenv("NEXUS_API_KEY", "").strip()
     if raw_key:
         return authenticate_api_key(db, raw_key)
+    # Explicit local stdio behavior only: the OS process boundary is the trust boundary.
     tenant = ensure_default_tenant_and_bootstrap_admin(db)
     return Principal(
         actor_id="mcp-local-stdio",
@@ -53,15 +147,44 @@ def _resolve_mcp_principal(db: Any) -> Principal:
     )
 
 
-def create_mcp_server() -> MCPServer:
-    """Build and return the configured MCPServer v2 instance."""
+def create_mcp_server(
+    *,
+    transport: str = "stdio",
+    require_auth: bool | None = None,
+) -> MCPServer:
+    """Build and return the configured MCPServer v2 instance.
+
+    ``streamable-http`` enforces per-request Bearer JWT / API key authentication via
+    the MCP SDK TokenVerifier + AuthSettings middleware. ``stdio`` remains an explicit
+    local transport governed by the local OS process boundary and NEXUS_API_KEY.
+    """
     settings = get_settings()
-    server = MCPServer(
-        name=settings.mcp_server_name,
-        title="NEXUS TOOLX",
-        description="Universal AI Intelligence & Capability Infrastructure (30 engines, 3-level registry, multi-agent, memory, tool factory).",
-        version=__version__,
-    )
+    selected_transport = (transport or settings.mcp_transport).strip().lower()
+    if selected_transport not in {"stdio", "streamable-http"}:
+        raise ValueError("MCP transport must be 'stdio' or 'streamable-http'.")
+    is_http_transport = selected_transport == "streamable-http"
+    if require_auth is None:
+        require_auth = is_http_transport
+    if is_http_transport and (not require_auth or not settings.mcp_http_require_auth):
+        raise SecurityViolationError("MCP streamable-http authentication cannot be disabled.")
+    http_auth_enforced = bool(require_auth and is_http_transport)
+    server_kwargs: dict[str, Any] = {
+        "name": settings.mcp_server_name,
+        "title": "NEXUS TOOLX",
+        "description": "Universal AI Intelligence & Capability Infrastructure (30 engines, 3-level registry, multi-agent, memory, tool factory).",
+        "version": __version__,
+    }
+    if http_auth_enforced:
+        server_kwargs["token_verifier"] = NexusTokenVerifier()
+        server_kwargs["auth"] = AuthSettings(
+            issuer_url=settings.mcp_auth_issuer_url,
+            resource_server_url=None,
+            validate_token_resource=False,
+        )
+    server = MCPServer(**server_kwargs)
+
+    def principal_for(db: Any) -> Principal:
+        return _resolve_mcp_principal(db, require_http_auth=is_http_transport)
 
     discovery = UniversalToolDiscoveryEngine()
     executor = SecureExecutionEngine()
@@ -74,7 +197,8 @@ def create_mcp_server() -> MCPServer:
     @server.tool(name="nexus_discover_tools", description="Search the NEXUS TOOLX three-level tool registry.")
     def nexus_discover_tools(query: str = "", category: str = "", page: int = 1, page_size: int = 20) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
+            require_scope(principal, "tools:read")
             res = discovery.search(
                 db,
                 principal=principal,
@@ -88,7 +212,8 @@ def create_mcp_server() -> MCPServer:
     @server.tool(name="nexus_recommend_tools", description="Recommend verified tools matching a task intent.")
     def nexus_recommend_tools(intent: str, limit: int = 5) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
+            require_scope(principal, "tools:read")
             res = discovery.recommend(db, principal=principal, intent=intent, limit=limit)
             return json.dumps(res, ensure_ascii=False, default=str)
 
@@ -96,7 +221,7 @@ def create_mcp_server() -> MCPServer:
     def nexus_execute_tool(tool_id: str, params_json: str = "{}") -> str:
         params = json.loads(params_json) if params_json.strip() else {}
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             approved = has_approved_request(
                 db,
                 tenant_id=principal.tenant_id,
@@ -130,7 +255,7 @@ def create_mcp_server() -> MCPServer:
     ) -> str:
         smoke_in = json.loads(smoke_test_input_json) if smoke_test_input_json.strip() else {}
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             res = factory.build_tool(
                 db,
                 principal=principal,
@@ -146,7 +271,7 @@ def create_mcp_server() -> MCPServer:
     @server.tool(name="nexus_memory_store", description="Store a permission-controlled memory record (blocks secrets automatically).")
     def nexus_memory_store(category: str, title: str, content: str, source: str = "", confidence: float = 0.7) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             rec = memory_engine.create_memory(
                 db,
                 principal=principal,
@@ -161,7 +286,7 @@ def create_mcp_server() -> MCPServer:
     @server.tool(name="nexus_memory_search", description="Search tenant-isolated persistent memory with cosine similarity ranking.")
     def nexus_memory_search(query: str, category: str = "", limit: int = 10) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             res = memory_engine.search_memories(
                 db,
                 principal=principal,
@@ -174,7 +299,7 @@ def create_mcp_server() -> MCPServer:
     @server.tool(name="nexus_orchestrate", description="Run the central Cognitive Orchestrator across intent, memory, tools, planning, and multi-agent.")
     def nexus_orchestrate(objective: str, max_agents: int = 5) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             res = orchestrator.orchestrate(db, principal=principal, objective=objective, max_agents=max_agents)
             return json.dumps(res, ensure_ascii=False, default=str)
 
@@ -194,7 +319,7 @@ def create_mcp_server() -> MCPServer:
         epistemic_label: str = "evidence",
     ) -> str:
         with session_scope() as db:
-            principal = _resolve_mcp_principal(db)
+            principal = principal_for(db)
             src = research_engine.add_source(
                 db,
                 principal=principal,
@@ -237,17 +362,30 @@ def bootstrap_runtime_data() -> None:
 
 
 def run_mcp_server(transport: str | None = None, *, host: str | None = None, port: int | None = None) -> None:
-    """Start the official MCP v2 server over stdio or streamable-http."""
+    """Start the official MCP v2 server over stdio or authenticated streamable-http."""
     bootstrap_runtime_data()
     settings = get_settings()
-    selected = transport or settings.mcp_transport
-    server = create_mcp_server()
+    selected = (transport or settings.mcp_transport).strip().lower()
+    if selected not in {"stdio", "streamable-http"}:
+        raise ValueError("MCP transport must be 'stdio' or 'streamable-http'.")
     if selected == "streamable-http":
+        bind_host = (host or settings.mcp_host).strip()
+        normalized_host = _normalize_host(bind_host)
+        if normalized_host not in _LOOPBACK_HOSTS and not settings.mcp_allow_remote_http:
+            raise SecurityViolationError(
+                "Refusing to bind the MCP streamable-http gateway to a non-loopback host "
+                f"('{bind_host}'). Set MCP_ALLOW_REMOTE_HTTP=true only behind TLS and explicit "
+                "network access controls."
+            )
+        if settings.is_production and not settings.mcp_http_require_auth:
+            raise SecurityViolationError("MCP streamable-http authentication cannot be disabled in production.")
+        server = create_mcp_server(transport="streamable-http")
         server.run(
             transport="streamable-http",
-            host=host or settings.mcp_host,
+            host=bind_host,
             port=port or settings.mcp_port,
             streamable_http_path=settings.mcp_streamable_path,
         )
     else:
+        server = create_mcp_server(transport="stdio")
         server.run(transport="stdio")

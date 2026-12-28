@@ -16,12 +16,15 @@ submission lifecycle/checkpoint is stored in ``TemporaryRegistry``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from core.config import get_settings
 from core.errors import (
     ConflictError,
     NotFoundError,
@@ -39,7 +42,18 @@ from core.types import (
 )
 from execution.permissions.audit import record_audit, record_security_event
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
-from storage.models import TemporaryRegistry, ToolRegistryRecord
+from storage.models import (
+    EvaluationRun,
+    SecurityFinding,
+    TemporaryRegistry,
+    ToolDependency,
+    ToolPermission,
+    ToolProvenance,
+    ToolRegistryRecord,
+    ToolTest,
+    ToolVersion,
+    VerificationRun,
+)
 
 PUBLIC_SCOPE = RegistryScope.GLOBAL.value
 TEMPORARY_SCOPE = RegistryScope.TEMPORARY.value
@@ -56,6 +70,13 @@ GLOBAL_BLOCKED_SECURITY_STATUSES: tuple[str, ...] = (
     "rejected",
 )
 _APPROVER_ROLES = {UserRole.ADMIN, UserRole.OPERATOR}
+REQUIRED_VERIFICATION_STAGES: tuple[str, ...] = (
+    "manifest",
+    "static_security",
+    "sandbox_execution",
+    "risk_policy",
+    "final_verdict",
+)
 
 # Status values shown in (and allowed for) the Temporary Registry.
 TEMPORARY_STATUS_GROUP: tuple[str, ...] = (
@@ -194,6 +215,7 @@ class RegistryStructureService:
         ai_provider_checkpoint: str | None = None,
         score: float | None = None,
         stages_completed: int | None = None,
+        stages_total: int | None = None,
         resolved_at: datetime | None = None,
         resolution_note: str | None = None,
     ) -> TemporaryRegistry:
@@ -207,6 +229,8 @@ class RegistryStructureService:
                 stages_total=22,
             )
             db.add(row)
+        if stages_total is not None:
+            row.stages_total = max(1, int(stages_total))
         row.status = status
         row.tool_id = tool.id
         if checkpoint is not None:
@@ -326,6 +350,8 @@ class RegistryStructureService:
         status: str | None = None,
         score: float | None = None,
         stages_completed: int | None = None,
+        stages_total: int | None = None,
+        checkpoint: dict[str, Any] | None = None,
         audit_actor: str | None = None,
         audit_actor_type: str | None = None,
     ) -> dict[str, Any]:
@@ -335,6 +361,8 @@ class RegistryStructureService:
             )
         row = self._latest_submission(db, tool.tenant_id, tool.id)
         cp = dict((row.checkpoint_data if row is not None else None) or {})
+        if checkpoint:
+            cp.update(checkpoint)
         if tool.registry_scope in PRIVATE_SCOPES:
             cp["previous_registry_scope"] = tool.registry_scope
         elif tool.registry_scope == PUBLIC_SCOPE:
@@ -363,6 +391,7 @@ class RegistryStructureService:
             failure_reason=reason or f"Quarantined ({category}).",
             score=score,
             stages_completed=stages_completed,
+            stages_total=stages_total,
             resolved_at=None,
             resolution_note=None,
         )
@@ -882,19 +911,420 @@ class RegistryStructureService:
         db.flush()
         return self._serialize_submission(row, tool)
 
+    # ---------------------------------------------------- verification authority
+    @staticmethod
+    def _active_version_for_verification(db: Session, tool: ToolRegistryRecord) -> ToolVersion | None:
+        return db.scalar(
+            select(ToolVersion)
+            .where(
+                ToolVersion.tenant_id == tool.tenant_id,
+                ToolVersion.tool_id == tool.id,
+                ToolVersion.version == tool.version,
+                ToolVersion.is_active.is_(True),
+            )
+            .order_by(ToolVersion.created_at.desc())
+            .limit(1)
+        )
+
+    @staticmethod
+    def _canonical_json_hash(payload: Any) -> str:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _verification_policy_snapshot() -> dict[str, Any]:
+        settings = get_settings()
+        return {
+            "policy": "registry-verification-v1",
+            "required_stages": list(REQUIRED_VERIFICATION_STAGES),
+            "allow_external_dependencies": bool(settings.tool_allow_external_dependencies),
+            "max_dependencies": int(settings.tool_verification_max_dependencies),
+            "require_approval_for_high_risk": bool(settings.tool_require_approval_for_high_risk),
+        }
+
+    def _verification_evidence_binding(
+        self,
+        db: Session,
+        tool: ToolRegistryRecord,
+        version: ToolVersion,
+        source_code: str,
+    ) -> dict[str, Any]:
+        candidate = self._build_verification_candidate(db, tool, version, source_code)
+        dependencies = list(candidate.get("dependencies") or [])
+        policy = self._verification_policy_snapshot()
+        settings = get_settings()
+        try:
+            from execution.sandbox.runner import resolve_sandbox_backend
+
+            backend = resolve_sandbox_backend(settings)
+            sandbox = {
+                "backend": backend.name,
+                "hardened": bool(backend.hardened),
+                "isolation_class": backend.isolation_class,
+            }
+        except Exception:  # noqa: BLE001 - fail closed metadata when no backend is resolved
+            sandbox = {
+                "backend": (settings.sandbox_backend or "").strip().lower(),
+                "hardened": False,
+                "isolation_class": "unavailable",
+            }
+        return {
+            "version": version.version,
+            "source_code_hash": hashlib.sha256(source_code.encode("utf-8")).hexdigest(),
+            "dependencies": dependencies,
+            "dependencies_hash": self._canonical_json_hash(dependencies),
+            "policy": policy,
+            "policy_hash": self._canonical_json_hash(policy),
+            "required_stages": list(REQUIRED_VERIFICATION_STAGES),
+            "sandbox": sandbox,
+        }
+
+    @staticmethod
+    def _manifest_integrity_hash(tool: ToolRegistryRecord, version: ToolVersion, source_code: str) -> str:
+        """Recompute the manifest integrity hash used by portable tool storage imports."""
+        from engines.tool_storage.common import content_hash, manifest_summary
+
+        stored = dict(version.manifest or {})
+        manifest = {
+            "canonical_id": stored.get("canonical_id") or tool.canonical_id or f"{tool.namespace}.{tool.name}",
+            "version": version.version,
+            "namespace": stored.get("namespace") or tool.namespace,
+            "name": stored.get("name") or tool.name,
+            "description": stored.get("description") or tool.description,
+            "category": stored.get("category") or tool.category,
+            "input_schema": version.input_schema or tool.input_schema or {},
+            "output_schema": version.output_schema or tool.output_schema or {},
+            "dependencies": (
+                version.dependencies if version.dependencies is not None else (stored.get("dependencies") or [])
+            ),
+            "source_code": source_code,
+            "license_spdx": stored.get("license_spdx"),
+            "source_repository": stored.get("source_repository") or tool.source_repository or "",
+            "original_tool_id": stored.get("original_tool_id") or tool.original_tool_id or "",
+        }
+        return content_hash(manifest_summary(manifest))
+
+    def _check_source_integrity(
+        self, db: Session, tool: ToolRegistryRecord, version: ToolVersion | None
+    ) -> tuple[bool, list[str], str, str]:
+        errors: list[str] = []
+        if version is None:
+            return (
+                False,
+                [f"No active ToolVersion matches tool '{tool.id}' version '{tool.version}'."],
+                "",
+                "",
+            )
+        source_code = version.source_code if isinstance(version.source_code, str) else ""
+        if not source_code.strip():
+            return False, ["Active tool version has no source code to verify."], "", ""
+        actual_hash = hashlib.sha256(source_code.encode("utf-8")).hexdigest()
+        stored_code_hash = str(version.code_hash or "").strip().lower()
+        stored_integrity_hash = str(version.integrity_hash or "").strip().lower()
+        if not stored_code_hash:
+            errors.append("Active tool version is missing its code hash.")
+        elif stored_code_hash != actual_hash:
+            errors.append("Active tool version source does not match its recorded code hash.")
+        if not stored_integrity_hash:
+            errors.append("Active tool version is missing its integrity hash.")
+        else:
+            manifest_hash_value = self._manifest_integrity_hash(tool, version, source_code)
+            if stored_integrity_hash not in {actual_hash, manifest_hash_value}:
+                errors.append("Active tool version source does not match its recorded integrity hash.")
+        return not errors, errors, source_code, actual_hash
+
+    @staticmethod
+    def _build_verification_candidate(
+        db: Session,
+        tool: ToolRegistryRecord,
+        version: ToolVersion,
+        source_code: str,
+    ) -> dict[str, Any]:
+        stored = dict(version.manifest or {})
+        provenance = db.scalar(
+            select(ToolProvenance)
+            .where(ToolProvenance.tool_id == tool.id)
+            .order_by(ToolProvenance.created_at.desc())
+            .limit(1)
+        )
+        dependencies: list[dict[str, Any]] = []
+        seen_deps: set[tuple[str, str, str]] = set()
+
+        def add_dependency(name: Any, spec: Any = "", dep_type: Any = "runtime") -> None:
+            package_name = str(name or "").strip()
+            if not package_name:
+                return
+            kind = str(dep_type or "runtime").strip().lower() or "runtime"
+            if kind == "stdlib":
+                # Factory records Python stdlib imports with dep_type='stdlib'; these are
+                # local runtime builtins and must never trigger the external dependency policy.
+                return
+            key = (package_name, str(spec or ""), kind)
+            if key in seen_deps:
+                return
+            seen_deps.add(key)
+            dependencies.append(
+                {"package_name": package_name, "version_spec": str(spec or "")[:80], "dep_type": kind}
+            )
+
+        for dep in db.scalars(select(ToolDependency).where(ToolDependency.tool_id == tool.id)):
+            add_dependency(dep.package_name, dep.version_spec, dep.dep_type)
+        for raw in list(version.dependencies or []) + list(stored.get("dependencies") or []):
+            if isinstance(raw, str):
+                add_dependency(raw)
+            elif isinstance(raw, dict):
+                add_dependency(
+                    raw.get("package_name") or raw.get("name"),
+                    raw.get("version_spec") or raw.get("version") or "",
+                    raw.get("dep_type") or "runtime",
+                )
+
+        permissions = [
+            {
+                "permission": row.permission,
+                "risk_level": row.risk_level,
+                "required_autonomy": row.required_autonomy,
+                "justification": row.justification,
+            }
+            for row in db.scalars(select(ToolPermission).where(ToolPermission.tool_id == tool.id))
+        ] or list(stored.get("permissions") or [])
+
+        license_spdx = (
+            (provenance.license_spdx if provenance is not None else "")
+            or stored.get("license_spdx")
+            or "UNLICENSED"
+        )
+        compatibility = dict(tool.compatibility or {})
+        return {
+            "namespace": tool.namespace,
+            "name": tool.name,
+            "description": tool.description,
+            "category": tool.category,
+            "version": version.version,
+            "source_code": source_code,
+            "source_type": stored.get("source_type") or tool.source or "imported",
+            "input_schema": version.input_schema or tool.input_schema or {"type": "object", "properties": {}},
+            "output_schema": version.output_schema or tool.output_schema or {"type": "object"},
+            "dependencies": dependencies,
+            "permissions": permissions,
+            "license_spdx": license_spdx,
+            "canonical_id": tool.canonical_id or f"{tool.namespace}.{tool.name}",
+            "tags": list(tool.tags or []),
+            "source_repository": tool.source_repository or stored.get("source_repository") or "",
+            "source_mcp_server": tool.source_mcp_server or stored.get("source_mcp_server") or "",
+            "original_tool_id": tool.original_tool_id or stored.get("original_tool_id") or "",
+            "runtime_requirements": tool.runtime_requirements or stored.get("runtime_requirements") or {},
+            "origin_ref": compatibility.get("origin_ref") or "",
+            "source_revision": version.source_revision or stored.get("source_revision") or "",
+        }
+
+    @staticmethod
+    def _classify_verification(run: VerificationRun) -> str:
+        """Map an independent verification run to a registry outcome category."""
+        security = run.security_summary or {}
+        markers = list(security.get("suspicious_markers") or [])
+        blocking = int(security.get("blocking_findings") or 0)
+        secret = bool(security.get("secret_detected"))
+        static_ok = bool(security.get("static_analysis_passed"))
+        dependency_ok = bool(security.get("dependency_policy_ok"))
+        static_findings: list[Any] = []
+        for stage in run.stages or []:
+            if stage.get("stage") == "static_security":
+                analysis = (stage.get("details") or {}).get("static_analysis") or {}
+                static_findings = list(analysis.get("findings") or [])
+                break
+        if secret or blocking > 0 or not static_ok or not dependency_ok:
+            return "blocked"
+        if markers or static_findings:
+            return "suspicious"
+        if run.passed:
+            return "passed"
+        return "failed"
+
+    @staticmethod
+    def _persist_verification_evidence(
+        db: Session,
+        *,
+        principal: Principal,
+        tool: ToolRegistryRecord,
+        run: VerificationRun,
+        suite_name: str,
+        extra_details: dict[str, Any] | None = None,
+    ) -> ToolTest:
+        """Attach a VerificationRun's evidence to the stored tool (tests + evaluation)."""
+        report = run.report or {}
+        case_results = list(report.get("case_results") or [])
+        passed_cases = sum(1 for case in case_results if case.get("ok"))
+        failed_cases = sum(1 for case in case_results if not case.get("ok"))
+        run.tool_id = tool.id
+        for finding in db.scalars(select(SecurityFinding).where(SecurityFinding.verification_run_id == run.id)):
+            finding.tool_id = tool.id
+        suite = (suite_name or "independent_verification")[:120]
+        test_row = ToolTest(
+            tenant_id=tool.tenant_id,
+            tool_id=tool.id,
+            version=tool.version,
+            test_suite=suite,
+            status="passed" if run.passed else "failed",
+            passed_count=passed_cases,
+            failed_count=failed_cases,
+            duration_ms=float((run.latency or {}).get("avg_ms", 0.0) or 0.0),
+            details={
+                "verification_run_id": run.id,
+                "independent": True,
+                "reported_tests_ignored": True,
+                "cases": case_results,
+                "failure_reasons": list(report.get("failure_reasons") or []),
+                "risk_level": run.risk_level,
+                **(extra_details or {}),
+            },
+        )
+        db.add(test_row)
+        db.add(
+            EvaluationRun(
+                tenant_id=tool.tenant_id,
+                target_type="tool",
+                target_id=tool.id,
+                suite_name=suite,
+                status="passed" if run.passed else "failed",
+                score=float(run.score or 0.0),
+                metrics={
+                    "verification_score": run.score,
+                    "passed_cases": passed_cases,
+                    "failed_cases": failed_cases,
+                    **{
+                        key: value
+                        for key, value in (run.latency or {}).items()
+                        if key in {"p50_ms", "p95_ms", "peak_memory_mb"}
+                    },
+                },
+                comparison={"verification_run_id": run.id, "risk_level": run.risk_level},
+            )
+        )
+        db.flush()
+        return test_row
+
+    def _persist_integrity_failure(
+        self,
+        db: Session,
+        *,
+        principal: Principal,
+        tool: ToolRegistryRecord,
+        version: ToolVersion | None,
+        submission_id: str,
+        source_hash: str,
+        errors: list[str],
+        suite_name: str,
+    ) -> VerificationRun:
+        now = utc_now()
+        message = "; ".join(errors) or "Tool source integrity validation failed."
+        run = VerificationRun(
+            tenant_id=tool.tenant_id,
+            subject_type="tool_registry",
+            subject_id=submission_id[:80],
+            tool_id=tool.id,
+            status="failed",
+            passed=False,
+            eligible_for_registration=False,
+            approval_required=False,
+            risk_level="high",
+            score=0.0,
+            stages=[
+                {
+                    "stage": "source_integrity",
+                    "status": "failed",
+                    "duration_ms": 0.0,
+                    "details": {
+                        "errors": list(errors),
+                        "tool_version": version.version if version is not None else None,
+                    },
+                }
+            ],
+            security_summary={
+                "passed": False,
+                "blocking_findings": 1,
+                "findings_total": 1,
+                "findings_by_severity": {"critical": 1, "high": 0, "medium": 0, "low": 0},
+                "static_analysis_passed": False,
+                "secret_detected": False,
+                "suspicious_markers": [],
+                "dependency_policy_ok": True,
+                "sandbox_mode": "not_executed",
+                "risk_level": "high",
+                "approval_required": False,
+            },
+            latency={},
+            candidate_manifest={
+                "namespace": tool.namespace,
+                "name": tool.name,
+                "version": tool.version,
+                "source_type": tool.source,
+                "has_source": bool(source_hash),
+            },
+            source_code_hash=source_hash,
+            report={
+                "manifest_validation": {"errors": list(errors), "warnings": [], "test_errors": []},
+                "cases_spec": [],
+                "case_results": [],
+                "probe_outputs": [],
+                "failure_reasons": list(errors),
+                "sandbox_executed": False,
+                "decisions": {
+                    "passed": False,
+                    "eligible_for_registration": False,
+                    "approval_required": False,
+                    "risk_level": "high",
+                },
+            },
+            created_by=principal.actor_id,
+            started_at=now,
+            finished_at=now,
+        )
+        db.add(run)
+        db.flush()
+        db.add(
+            SecurityFinding(
+                tenant_id=tool.tenant_id,
+                verification_run_id=run.id,
+                tool_id=tool.id,
+                severity="critical",
+                category="integrity",
+                rule="source_integrity_failed",
+                message=message[:2000],
+                blocking=True,
+                details={
+                    "errors": list(errors),
+                    "tool_version": version.version if version is not None else None,
+                },
+            )
+        )
+        db.flush()
+        self._persist_verification_evidence(
+            db,
+            principal=principal,
+            tool=tool,
+            run=run,
+            suite_name=suite_name,
+            extra_details={"integrity_failed": True, "registry_outcome": "blocked"},
+        )
+        return run
+
     def record_verification(
         self,
         db: Session,
         *,
         principal: Principal,
         submission_id: str,
-        passed: bool,
-        critical_failure: bool = False,
-        suspicious: bool = False,
-        reason: str = "",
-        score: float | None = None,
-        stages_completed: int | None = None,
+        test_cases: list[dict[str, Any]],
+        suite_name: str = "independent_verification",
     ) -> dict[str, Any]:
+        """Run server-authoritative independent verification for a Temporary submission.
+
+        Client-supplied pass/fail/suspicion claims are never accepted. The server loads
+        the active stored ToolVersion, verifies source integrity hashes, runs the
+        independent manifest/static/secret/dependency/sandbox pipeline with the
+        supplied test cases, persists evidence rows, and applies the outcome.
+        """
         require_scope(principal, "tools:test")
         row, tool = self._get_submission(db, principal, submission_id)
         if tool.is_revoked:
@@ -908,7 +1338,90 @@ class RegistryStructureService:
         if row.status not in TEMPORARY_STATUS_GROUP:
             raise ConflictError(f"Submission in status '{row.status}' cannot receive a verification outcome.")
 
-        if passed and not critical_failure and not suspicious:
+        active_version = self._active_version_for_verification(db, tool)
+        integrity_ok, integrity_errors, source_code, source_hash = self._check_source_integrity(
+            db, tool, active_version
+        )
+        if not integrity_ok:
+            self._persist_integrity_failure(
+                db,
+                principal=principal,
+                tool=tool,
+                version=active_version,
+                submission_id=submission_id,
+                source_hash=source_hash,
+                errors=integrity_errors,
+                suite_name=suite_name,
+            )
+            reason = "; ".join(integrity_errors) or "Tool source integrity validation failed."
+            return self._quarantine(
+                db,
+                principal,
+                tool,
+                category="blocked",
+                reason=reason,
+                status=TemporaryRegistryStatus.SECURITY_FAILED.value,
+                score=0.0,
+                stages_completed=0,
+                stages_total=1,
+                checkpoint={
+                    "last_verification": {
+                        "passed": False,
+                        "outcome": "blocked",
+                        "reason": reason,
+                        "integrity_errors": list(integrity_errors),
+                    }
+                },
+            )
+
+        assert active_version is not None  # narrowed by integrity check
+        candidate = self._build_verification_candidate(db, tool, active_version, source_code)
+        evidence_binding = self._verification_evidence_binding(db, tool, active_version, source_code)
+
+        # Local import avoids a module import cycle with registry.service.
+        from engines.tool_intelligence.verification import CandidateVerifier
+
+        verifier = CandidateVerifier()
+        run = verifier.verify_candidate(
+            db,
+            principal=principal,
+            candidate=candidate,
+            test_cases=test_cases,
+            subject_type="tool_registry",
+            subject_id=submission_id,
+            suite_name=suite_name,
+            register=False,
+            persist=True,
+        )
+
+        outcome = self._classify_verification(run)
+        run.report = {**(run.report or {}), "evidence_binding": evidence_binding}
+        run.candidate_manifest = {**(run.candidate_manifest or {}), "evidence_binding": evidence_binding}
+        stages = list(run.stages or [])
+        stages_total = max(1, len(stages))
+        stages_completed = sum(1 for stage in stages if stage.get("status") == "passed")
+        report = run.report or {}
+        failure_reasons = list(report.get("failure_reasons") or [])
+        last_verification = {
+            "verification_run_id": run.id,
+            "passed": outcome == "passed",
+            "outcome": outcome,
+            "score": run.score,
+            "risk_level": run.risk_level,
+            "failure_reasons": failure_reasons,
+            "sandbox_mode": (run.security_summary or {}).get("sandbox_mode"),
+            "suite_name": suite_name,
+        }
+        self._persist_verification_evidence(
+            db,
+            principal=principal,
+            tool=tool,
+            run=run,
+            suite_name=suite_name,
+            extra_details={"registry_outcome": outcome, "evidence_binding": evidence_binding},
+        )
+
+        if outcome == "passed":
             if tool.security_status in GLOBAL_BLOCKED_SECURITY_STATUSES:
                 raise ValidationFailureError(
                     "A tool with a failed or quarantined security status cannot pass registry verification."
@@ -917,14 +1430,16 @@ class RegistryStructureService:
                 tool.test_status = "passed"
             if tool.trust_status not in GLOBAL_TRUST_STATUSES:
                 tool.trust_status = TrustStatus.VERIFIED.value
+            tool.security_status = "verified"
             row = self._upsert_submission(
                 db,
                 tool,
                 status=TemporaryRegistryStatus.READY_FOR_PUBLICATION.value,
-                checkpoint={"last_verification": {"passed": True, "reason": reason}},
+                checkpoint={"last_verification": last_verification},
                 failure_reason=None,
-                score=score,
+                score=run.score,
                 stages_completed=stages_completed,
+                stages_total=stages_total,
                 resolved_at=None,
             )
             record_audit(
@@ -935,34 +1450,146 @@ class RegistryStructureService:
                 action="registry.verification_passed",
                 resource_type="tool",
                 resource_id=tool.id,
-                details={"status": row.status, "reason": reason, "tool": f"{tool.namespace}.{tool.name}"},
+                details={
+                    "status": row.status,
+                    "verification_run_id": run.id,
+                    "score": run.score,
+                    "risk_level": run.risk_level,
+                    "suite_name": suite_name,
+                    "tool": f"{tool.namespace}.{tool.name}",
+                },
             )
             db.flush()
             return self._serialize_submission(row, tool)
 
-        category = "suspicious" if suspicious else ("blocked" if critical_failure else "failed")
-        quarantine_status = (
-            TemporaryRegistryStatus.VERIFICATION_FAILED.value
-            if category == "failed"
-            else TemporaryRegistryStatus.SECURITY_FAILED.value
-        )
+        tool.test_status = "failed"
+        reason = "; ".join(failure_reasons[:5]) or "Independent verification failed."
+        if outcome == "blocked":
+            category = "blocked"
+            status = TemporaryRegistryStatus.SECURITY_FAILED.value
+        elif outcome == "suspicious":
+            category = "suspicious"
+            status = TemporaryRegistryStatus.SECURITY_FAILED.value
+        else:
+            category = "failed"
+            status = TemporaryRegistryStatus.VERIFICATION_FAILED.value
         return self._quarantine(
             db,
             principal,
             tool,
             category=category,
-            reason=reason
-            or (
-                "Critical verification failure."
-                if critical_failure
-                else "Suspicious behavior detected."
-                if suspicious
-                else "Verification failed."
-            ),
-            status=quarantine_status,
-            score=score,
+            reason=reason,
+            status=status,
+            score=run.score,
             stages_completed=stages_completed,
+            stages_total=stages_total,
+            checkpoint={"last_verification": last_verification},
         )
+
+    def _assert_verification_evidence(self, db: Session, tool: ToolRegistryRecord) -> None:
+        """Require fresh server-generated verification evidence bound to the active tool state."""
+        active_version = self._active_version_for_verification(db, tool)
+        integrity_ok, integrity_errors, source_code, source_hash = self._check_source_integrity(
+            db, tool, active_version
+        )
+        if not integrity_ok or active_version is None:
+            detail = "; ".join(integrity_errors) or "active tool version is not verifiable"
+            raise ValidationFailureError(
+                "Global publication blocked: active tool source no longer matches the verified source. "
+                + detail
+            )
+
+        current_binding = self._verification_evidence_binding(db, tool, active_version, source_code)
+        tests = list(
+            db.scalars(
+                select(ToolTest)
+                .where(
+                    ToolTest.tenant_id == tool.tenant_id,
+                    ToolTest.tool_id == tool.id,
+                    ToolTest.version == tool.version,
+                    ToolTest.status == "passed",
+                )
+                .order_by(ToolTest.created_at.desc())
+            )
+        )
+        if not tests:
+            raise ValidationFailureError(
+                "Global publication blocked: no passed server-generated verification evidence exists "
+                "for the active tool version."
+            )
+
+        def _blocked(reason: str) -> ValidationFailureError:
+            return ValidationFailureError(
+                "Global publication blocked: genuine, current server verification evidence is required ("
+                + reason
+                + ")."
+            )
+
+        for test_row in tests:
+            details = dict(test_row.details or {})
+            run_id = details.get("verification_run_id")
+            binding = details.get("evidence_binding")
+            if not run_id or not isinstance(binding, dict):
+                # Factory smoke-test rows are not server verification evidence.
+                continue
+            run = db.get(VerificationRun, str(run_id))
+            if run is None or run.tool_id != tool.id or run.tenant_id != tool.tenant_id:
+                raise _blocked("verification run is missing or belongs to another tool")
+            if not run.passed or run.status != "passed" or not run.eligible_for_registration:
+                raise _blocked("verification run did not pass")
+            if run.source_code_hash != source_hash:
+                raise _blocked("verification evidence source hash is stale")
+            if binding.get("version") != tool.version or binding.get("source_code_hash") != source_hash:
+                raise _blocked("verification evidence binding does not match the active version/source")
+            if binding.get("dependencies_hash") != current_binding["dependencies_hash"]:
+                raise _blocked("tool dependencies changed after verification")
+            if binding.get("policy_hash") != current_binding["policy_hash"]:
+                raise _blocked("verification policy changed after verification")
+            stages = {
+                str(stage.get("stage")): stage.get("status")
+                for stage in (run.stages or [])
+                if isinstance(stage, dict)
+            }
+            missing_stages = [
+                stage for stage in REQUIRED_VERIFICATION_STAGES if stages.get(stage) != "passed"
+            ]
+            if missing_stages:
+                raise _blocked("required verification stages not passed: " + ", ".join(missing_stages))
+            security = run.security_summary or {}
+            if (
+                int(security.get("blocking_findings") or 0) > 0
+                or bool(security.get("secret_detected"))
+                or bool(security.get("suspicious_markers"))
+                or not bool(security.get("static_analysis_passed"))
+                or not bool(security.get("dependency_policy_ok"))
+            ):
+                raise _blocked("verification security summary is not clean")
+            blocking_findings = list(
+                db.scalars(
+                    select(SecurityFinding).where(
+                        SecurityFinding.verification_run_id == run.id,
+                        SecurityFinding.blocking.is_(True),
+                    )
+                )
+            )
+            if blocking_findings:
+                raise _blocked("blocking security findings exist for the verification run")
+            settings = get_settings()
+            if settings.is_production:
+                sandbox = binding.get("sandbox") if isinstance(binding.get("sandbox"), dict) else {}
+                try:
+                    from execution.sandbox.runner import resolve_sandbox_backend
+
+                    backend = resolve_sandbox_backend(settings)
+                except SecurityViolationError as exc:
+                    raise ValidationFailureError(
+                        "Global publication blocked in production: " + exc.message
+                    ) from exc
+                if not backend.hardened or not sandbox.get("hardened") or sandbox.get("backend") != backend.name:
+                    raise _blocked("production publication requires hardened sandbox verification evidence")
+            return
+
+        raise _blocked("verification evidence is missing its server binding")
 
     def publish_submission(
         self,
@@ -1041,6 +1668,7 @@ class RegistryStructureService:
         *,
         note: str = "",
     ) -> dict[str, Any]:
+        self._assert_verification_evidence(db, tool)
         self._relocate(db, tool, PUBLIC_SCOPE)
         tool.trust_status = TrustStatus.APPROVED.value
         if tool.security_status not in {"verified", "reviewed"}:

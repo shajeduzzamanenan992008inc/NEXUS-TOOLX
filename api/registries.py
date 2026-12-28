@@ -126,12 +126,8 @@ def registries_temporary_verify(
         db,
         principal=principal,
         submission_id=submission_id,
-        passed=body.passed,
-        critical_failure=body.critical_failure,
-        suspicious=body.suspicious,
-        reason=body.reason,
-        score=body.score,
-        stages_completed=body.stages_completed,
+        test_cases=body.test_cases,
+        suite_name=body.suite_name,
     )
 
 
