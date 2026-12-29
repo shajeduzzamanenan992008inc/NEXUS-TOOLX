@@ -54,6 +54,5 @@ def test_mcp_http_principal_resolution_has_no_anonymous_fallback(
     isolated_env, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("NEXUS_API_KEY", "nx_should_not_be_used_for_http")
-    with session_scope() as db:
-        with pytest.raises(AuthenticationError):
-            _resolve_mcp_principal(db, require_http_auth=True)
+    with session_scope() as db, pytest.raises(AuthenticationError):
+        _resolve_mcp_principal(db, require_http_auth=True)

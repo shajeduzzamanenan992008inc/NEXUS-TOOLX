@@ -513,7 +513,7 @@ class ExternalAgentPolicyService:
                 register=True,
                 persist=True,
             )
-        except Exception as exc:  # noqa: BLE001 - keep request evidence and fail closed
+        except Exception:  # noqa: BLE001 - keep request evidence and fail closed
             logger.exception(
                 "External import verification failed for request_id=%s", row.id
             )

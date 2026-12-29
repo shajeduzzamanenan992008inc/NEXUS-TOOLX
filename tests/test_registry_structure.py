@@ -18,7 +18,6 @@ from storage.models import (
     TemporaryRegistry,
     ToolRegistryRecord,
     ToolTest,
-    ToolVersion,
     VerificationRun,
 )
 

@@ -14,13 +14,13 @@ ledger, and real provider invocation with honest deterministic fallback.
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.errors import NotFoundError, ValidationFailureError
+from core.errors import ValidationFailureError
 from core.types import Principal, UserRole, utc_now
 from engines.autonomous.providers import ProviderCoordinator
 from engines.mission30.common import as_utc, iso

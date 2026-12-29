@@ -25,8 +25,7 @@ from storage.models import (
     ToolRegistryRecord,
 )
 
-
-PASSWORD = "StrongPass123!"
+PASSWORD = "StrongPass123!"  # noqa: S105 - test fixture password
 
 
 def _register(client: TestClient, tenant: str, email: str, role: str = "admin") -> dict[str, str]:
