@@ -228,7 +228,7 @@ def test_mission_cancellation(client: TestClient, isolated_env: Path) -> None:
 # ----------------------------- multi-provider tests -----------------------------
 
 
-def test_provider_coordinator_distinguishes_configured_from_available() -> None:
+def test_provider_coordinator_distinguishes_configured_from_available(isolated_env: Path) -> None:
     with session_scope() as db:
         from execution.permissions.auth import ensure_default_tenant_and_bootstrap_admin
 
@@ -247,7 +247,7 @@ def test_provider_coordinator_distinguishes_configured_from_available() -> None:
         assert all((not item["available"]) or item["live_verified"] for item in inventory)
 
 
-def test_provider_selection_blocks_unhealthy_and_failover_chain(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_provider_selection_blocks_unhealthy_and_failover_chain(isolated_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_health(**kwargs):
         return {"status": "healthy", "healthy": True, "configured": True, "is_real_model": True}
 
@@ -522,7 +522,7 @@ def test_unsafe_candidate_is_blocked_by_verifier(client: TestClient, isolated_en
 # ----------------------------- provider tests -----------------------------
 
 
-def test_provider_inventory_does_not_claim_unconfigured_availability() -> None:
+def test_provider_inventory_does_not_claim_unconfigured_availability(isolated_env: Path) -> None:
     with session_scope() as db:
         from execution.permissions.auth import ensure_default_tenant_and_bootstrap_admin
         from models.capability_profiles.defaults import seed_default_providers
