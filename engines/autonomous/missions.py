@@ -67,7 +67,11 @@ def serialize_mission(mission: AutonomousMission) -> dict[str, Any]:
         "failed_tasks": mission.failed_tasks,
         "blocked_tasks": mission.blocked_tasks,
         "max_parallel": mission.max_parallel,
-        "error_message": mission.error_message,
+        "error_message": (
+            "An internal error occurred while running the mission."
+            if mission.error_message
+            else None
+        ),
         "cancellation_requested": mission.cancellation_requested,
         "created_by": mission.created_by,
         "created_at": mission.created_at.isoformat() if mission.created_at else None,
