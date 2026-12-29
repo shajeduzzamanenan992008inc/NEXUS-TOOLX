@@ -12,6 +12,7 @@ publication approval is required.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from typing import Any
@@ -198,9 +199,9 @@ class QuarantineCollaborationService:
         existing = {
             row.version for row in db.scalars(select(ToolVersion).where(ToolVersion.tool_id == tool.id))
         }
-        base = (tool.version or "1.0.0").split(".q", 1)[0][:40]
+        base = (tool.version or "1.0.0").split("-", 1)[0][:40]
         for idx in range(1, 100):
-            candidate = f"{base}.q{idx}"
+            candidate = f"{base}-q{idx}"
             if candidate not in existing:
                 return candidate
         raise ConflictError("Unable to allocate a unique quarantine patch version.")
@@ -647,15 +648,13 @@ class QuarantineCollaborationService:
             )
             submission = db.get(TemporaryRegistry, submission.id) or submission
         if submission.status != TemporaryRegistryStatus.TESTING_IN_PROGRESS.value:
-            try:
+            with contextlib.suppress(ConflictError):
                 self.state_machine.mark_testing(
                     db,
                     principal=principal,
                     tool_id=tool.id,
                     submission_id=submission.id,
                 )
-            except ConflictError:
-                pass
         result = self.state_machine.record_verification(
             db,
             principal=principal,

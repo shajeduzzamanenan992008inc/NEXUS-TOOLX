@@ -22,6 +22,7 @@ from engines.tool_intelligence.dedup import SemanticDeduplicator
 from engines.tool_intelligence.verification import CandidateVerifier
 from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
+from registry.registries import RegistryStructureService
 from storage.models import (
     Agent,
     AgentDelegation,
@@ -73,6 +74,7 @@ class ExternalAgentPolicyService:
     def __init__(self) -> None:
         self.verifier = CandidateVerifier()
         self.dedup = SemanticDeduplicator()
+        self.registry_structure = RegistryStructureService()
 
     # ----------------------------------------------------------------- policy
     def get_policy_mode(self, db: Session, *, tenant_id: str) -> str:
@@ -545,6 +547,28 @@ class ExternalAgentPolicyService:
             ),
         }
         if run.passed:
+            try:
+                # Verification registers the candidate privately first. Move it
+                # into the Temporary Registry through the backend gate so the
+                # reported scope matches the actual registry state.
+                self.registry_structure.submit_to_temporary(
+                    db,
+                    principal=principal,
+                    tool_id=run.tool_id,
+                    status="READY_FOR_PUBLICATION",
+                    reason="Verified in Temporary Registry; Global promotion still requires backend registry gates.",
+                )
+            except Exception as exc:  # noqa: BLE001 - fail closed with evidence
+                row.status = "verification_failed"
+                row.reason = f"Temporary registry submission failed: {type(exc).__name__}: {exc}"[:1000]
+                row.summary = {
+                    **(row.summary or {}),
+                    "verification_status": "failed",
+                    "failure_reason": row.reason,
+                    "promotion_allowed": False,
+                }
+                db.flush()
+                return
             row.status = "verified_temporary"
             row.reason = "Verified in Temporary Registry; Global promotion still requires backend registry gates."
         else:

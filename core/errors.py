@@ -52,6 +52,25 @@ class SandboxExecutionError(NexusError):
     error_code = "sandbox_execution_failed"
 
 
+class RateLimitExceededError(NexusError):
+    """Raised when a gateway or provider rate limit refuses a request."""
+
+    status_code = 429
+    error_code = "rate_limited"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: int = 1,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        merged = dict(details or {})
+        merged.setdefault("retry_after_seconds", max(1, int(retry_after)))
+        super().__init__(message, details=merged)
+        self.retry_after = max(1, int(retry_after))
+
+
 class BudgetExceededError(NexusError):
     status_code = 429
     error_code = "budget_exceeded"

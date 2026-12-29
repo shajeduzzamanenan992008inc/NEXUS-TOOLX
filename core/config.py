@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     sandbox_cpu_seconds: int = 10
     sandbox_allow_network: bool = False
     sandbox_work_dir: str = "./data/sandbox"
+    # Hardened container sandbox controls (Docker/Podman; never host fallback).
+    sandbox_container_runtime: str = ""
+    sandbox_container_image: str = ""
+    sandbox_container_user: str = "65534:65534"
+    sandbox_pids_limit: int = 64
+    sandbox_cpu_limit: float = 1.0
+    sandbox_output_max_bytes: int = 256000
+    sandbox_isolation_attestation_file: str = "./data/sandbox/isolation_attestation.json"
     # Explicit sandbox backend selection. Development/test default is the built-in
     # isolated subprocess + AST analyzer. Production requires a registered hardened
     # backend (for example a container/microVM runtime) and fails closed otherwise;
@@ -130,6 +138,11 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com"
     ollama_base_url: str = "http://127.0.0.1:11434"
+
+    # MCP gateway rate limiting (per-user/agent/session/tool, global, burst,
+    # concurrency). Policy is admin-configurable via JSON file or API.
+    mcp_rate_limit_enabled: bool = True
+    mcp_rate_limit_policy_file: str = "./config/mcp_rate_limits.json"
 
     mcp_transport: str = "stdio"
     mcp_server_name: str = "nexus-toolx"

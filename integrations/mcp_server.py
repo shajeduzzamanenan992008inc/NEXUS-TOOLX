@@ -27,6 +27,7 @@ from core.types import AutonomyLevel, EpistemicLabel, MemoryCategory, Principal,
 from core.version import __version__
 from engines.research.engine import ResearchIntelligenceEngine
 from engines.reverse_engineering.catalog import provider_inventory, search_catalog
+from engines.reverse_engineering.proprietary_alternatives import proprietary_binaries_report
 from engines.tool_creation.engine import AIToolCreationEngine
 from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
 from execution.permissions.approvals import has_approved_request
@@ -37,6 +38,15 @@ from execution.permissions.auth import (
 )
 from execution.permissions.rbac import default_scopes_for_role, require_scope
 from execution.runtime.executor import SecureExecutionEngine
+from integrations.rate_limit import (
+    get_mcp_rate_limiter,
+    normalize_tool_name,
+    rate_limit_context,
+)
+from integrations.rate_limit_middleware import (
+    MCPRateLimitMiddleware,
+    MCPRateLimitServerMiddleware,
+)
 from memory.engine import PersistentMemoryEngine
 from models.capability_profiles.defaults import seed_default_providers
 from registry.metadata.native_tools import seed_native_tools
@@ -184,6 +194,25 @@ def create_mcp_server(
             resource_server_url=None,
             validate_token_resource=False,
         )
+
+    def _resolve_rate_limit_principal() -> tuple[Principal, str | None]:
+        """Resolve identity from verified auth context or explicit local stdio."""
+        try:
+            access_token = get_access_token()
+        except LookupError:
+            access_token = None
+        if access_token is not None:
+            principal = _principal_from_access_token(access_token)
+            if principal is not None:
+                return principal, getattr(access_token, "token", None)
+        raw_key = os.getenv("NEXUS_API_KEY", "").strip()
+        with session_scope() as db:
+            principal = _resolve_mcp_principal(db, require_http_auth=is_http_transport)
+        return principal, (raw_key or None)
+
+    server_kwargs["middleware"] = [
+        MCPRateLimitServerMiddleware(principal_resolver=_resolve_rate_limit_principal)
+    ]
     server = MCPServer(**server_kwargs)
 
     def principal_for(db: Any) -> Principal:
@@ -264,6 +293,7 @@ def create_mcp_server(
         return json.dumps(
             {
                 "providers": provider_inventory(),
+                "proprietary_alternatives": proprietary_binaries_report(include_inventory=False),
                 "policy": "Unavailable providers are never marked verified. External provider compatibility requires real-provider tests.",
             },
             ensure_ascii=False,
@@ -504,6 +534,36 @@ def create_mcp_server(
             tenants = len(list(db.scalars(select(Tenant.id))))
             return json.dumps({"product": "NEXUS TOOLX", "version": __version__, "engines": len(ALL_30_ENGINES), "tenants": tenants})
 
+    # Cover every tool execution route, including direct in-process calls and
+    # stdio protocol calls, with the same rate limiter. HTTP requests already
+    # counted by MCPRateLimitMiddleware are identified by the request context.
+    _original_call_tool = server.call_tool
+
+    async def _rate_limited_call_tool(*args: Any, **kwargs: Any) -> Any:
+        from core.errors import RateLimitExceededError
+
+        raw_name = kwargs.get("name") if "name" in kwargs else (args[0] if args else "")
+        target = normalize_tool_name(str(raw_name or "unknown"))
+        context = rate_limit_context.get()
+        if context is not None and target in context.get("checked_tools", set()):
+            return await _original_call_tool(*args, **kwargs)
+        principal, raw_credential = _resolve_rate_limit_principal()
+        limiter = get_mcp_rate_limiter()
+        try:
+            decision = limiter.acquire(principal, tool=target, raw_credential=raw_credential)
+        except RateLimitExceededError as exc:
+            raise RateLimitExceededError(
+                exc.message, retry_after=exc.retry_after, details=exc.details
+            ) from exc
+        try:
+            if context is not None:
+                context.setdefault("checked_tools", set()).add(target)
+            return await _original_call_tool(*args, **kwargs)
+        finally:
+            limiter.release(decision)
+
+    server.call_tool = _rate_limited_call_tool  # type: ignore[method-assign]
+
     return server
 
 
@@ -537,12 +597,43 @@ def run_mcp_server(transport: str | None = None, *, host: str | None = None, por
         if settings.is_production and not settings.mcp_http_require_auth:
             raise SecurityViolationError("MCP streamable-http authentication cannot be disabled in production.")
         server = create_mcp_server(transport="streamable-http")
-        server.run(
-            transport="streamable-http",
+        starlette_app = create_mcp_http_app(
+            server,
             host=bind_host,
-            port=port or settings.mcp_port,
             streamable_http_path=settings.mcp_streamable_path,
         )
+        import anyio
+        import uvicorn
+
+        config = uvicorn.Config(
+            starlette_app,
+            host=bind_host,
+            port=port or settings.mcp_port,
+            log_level=settings.log_level.lower(),
+        )
+        anyio.run(uvicorn.Server(config).serve)
     else:
         server = create_mcp_server(transport="stdio")
         server.run(transport="stdio")
+
+
+def create_mcp_http_app(
+    server: MCPServer,
+    *,
+    host: str = "127.0.0.1",
+    streamable_http_path: str | None = None,
+    **kwargs: Any,
+) -> Any:
+    """Build the Streamable HTTP Starlette app wrapped with rate-limit middleware."""
+    settings = get_settings()
+    path = streamable_http_path or settings.mcp_streamable_path
+    starlette_app = server.streamable_http_app(
+        streamable_http_path=path,
+        host=host,
+        **kwargs,
+    )
+    starlette_app.add_middleware(
+        MCPRateLimitMiddleware,
+        verifier=NexusTokenVerifier(),
+    )
+    return starlette_app

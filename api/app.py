@@ -21,6 +21,7 @@ from agents.pipeline import AgentExecutionPipeline
 from agents.specialists.roster import SPECIALIST_PROFILES
 from api.autonomous import router as autonomous_router
 from api.deps import get_current_principal
+from api.rate_limits import router as rate_limits_router
 from api.registries import router as registries_router
 from api.schemas import (
     AgentPipelineRequest,
@@ -74,6 +75,7 @@ from engines.lifecycle.engine import ToolLifecycleEngine
 from engines.research.engine import KnowledgeSynthesisEngine, ResearchIntelligenceEngine
 from engines.reverse_engineering.catalog import provider_inventory, search_catalog
 from engines.reverse_engineering.engine import AuthorizedReverseEngineeringEngine
+from engines.reverse_engineering.proprietary_alternatives import proprietary_binaries_report
 from engines.security.engine import SecurityIntelligenceEngine
 from engines.simulation.engine import PredictionSimulationEngine
 from engines.tool_creation.engine import AIToolCreationEngine
@@ -231,6 +233,7 @@ def create_app() -> FastAPI:
     app.include_router(tool_intelligence_router, prefix=prefix)
     app.include_router(registries_router, prefix=prefix)
     app.include_router(autonomous_router, prefix=prefix)
+    app.include_router(rate_limits_router, prefix=prefix)
 
     # ---------------- HEALTH & METADATA ----------------
     @app.get(f"{prefix}/health")
@@ -1011,6 +1014,7 @@ def create_app() -> FastAPI:
         require_scope(principal, "tools:read")
         return {
             "providers": provider_inventory(),
+            "proprietary_alternatives": proprietary_binaries_report(include_inventory=False),
             "policy": "Unavailable providers are never marked verified; real-provider compatibility requires installed authorized tools.",
         }
 

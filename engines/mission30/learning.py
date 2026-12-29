@@ -71,6 +71,7 @@ _FORBIDDEN_KEY_TOKENS = {
 _ALLOWED_TOP_LEVEL_KEYS = {
     "rules",
     "default",
+    "default_present",
     "description",
     "metadata",
     "thresholds",
@@ -209,12 +210,12 @@ def _condition_matches(actual_present: bool, actual: Any, expected: Any) -> bool
                 return False
             if op == "not_equals" and actual_present and actual == operand:
                 return False
-            if op == "in":
-                if not isinstance(operand, list) or not actual_present or actual not in operand:
-                    return False
-            if op == "not_in":
-                if isinstance(operand, list) and actual_present and actual in operand:
-                    return False
+            if op == "in" and (
+                not isinstance(operand, list) or not actual_present or actual not in operand
+            ):
+                return False
+            if op == "not_in" and isinstance(operand, list) and actual_present and actual in operand:
+                return False
             if op in {"gte", "lte", "gt", "lt"}:
                 if not actual_present:
                     return False
@@ -237,10 +238,7 @@ def _condition_matches(actual_present: bool, actual: Any, expected: Any) -> bool
                 if isinstance(actual, str):
                     if str(operand) not in actual:
                         return False
-                elif isinstance(actual, (list, tuple, set)):
-                    if operand not in actual:
-                        return False
-                elif isinstance(actual, dict):
+                elif isinstance(actual, (list, tuple, set, dict)):
                     if operand not in actual:
                         return False
                 else:

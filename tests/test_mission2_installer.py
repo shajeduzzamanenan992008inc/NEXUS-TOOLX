@@ -319,7 +319,7 @@ def test_setup_configures_detected_clients_with_backup_and_verification(
     verification = report["verification"]
     assert verification["ok"] is True, verification
     assert verification["server_name"] == "nexus-toolx"
-    assert verification["tools_count"] == 9
+    assert verification["tools_count"] == 17
     assert {"nexus_discover_tools", "nexus_execute_tool"} <= set(verification["tools"])
 
     cursor_data = json.loads(cursor_cfg.read_text(encoding="utf-8"))
@@ -698,7 +698,7 @@ def test_connect_status_disconnect_real_api(
     assert connected["status"] == "connected"
     assert connected["gateway"]["ok"] is True, connected["gateway"]
     assert connected["gateway"]["ping"] is True
-    assert connected["gateway"]["tools_count"] == 9
+    assert connected["gateway"]["tools_count"] == 17
     assert connected["created_api_key"] is True
     assert connected["key_prefix"].startswith("nx_")
     assert connected["scopes"] == ["tools:read", "tools:execute"]

@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 """omega-nexus-prime-termux — Termux par Omega Nexus Prime: chat + voice + phone control (Gemini)."""
 import argparse
+import contextlib
 import getpass
 import sys
 
-from . import __version__, config, gemini, lang, remote, tools
+from . import __version__, config, lang, remote, tools
 
 _DEVICE = {"termux": "unke Android phone (Termux) par", "linux": "unke Linux computer par"}
 BASE_PROMPT = (
@@ -69,9 +69,9 @@ def setup():
     if name:
         print(tools.set_user_name(name))
     print("Language: naam likho (jaise Hindi, English, Tamil, Spanish) ya Enter = Hinglish.")
-    l = input("Language: ").strip()
-    if l:
-        print(tools.set_language(l))
+    lang_name = input("Language: ").strip()
+    if lang_name:
+        print(tools.set_language(lang_name))
     print("✓ Setup ho gaya. Ab `omega-nexus-prime-termux` chalao.")
 
 
@@ -105,7 +105,8 @@ def chat(voice=False):
         print("Desktop AI link set nahi hai. Pehle `omega-nexus-prime-termux --link URL --link-token TOKEN` chalao.")
         return 1
     if voice and not config.api_key():
-        print("Gemini Live voice ke liye API key chahiye."); setup()
+        print("Gemini Live voice ke liye API key chahiye.")
+        setup()
         if not config.api_key():
             return 1
     print(f"🔗 Desktop AI: {client.describe()}")
@@ -135,9 +136,11 @@ def chat(voice=False):
                 break
             try:
                 reply = ask(history, text)
-            print(f"Omega Nexus Prime: {reply}")
-            if voice:
-                tools.tts(reply, config.get("language", ""))
+                print(f"Omega Nexus Prime: {reply}")
+                if voice:
+                    tools.tts(reply, config.get("language", ""))
+            except Exception as exc:
+                print(f"❌ {exc}")
     except (KeyboardInterrupt, EOFError):
         print()
     return 0
@@ -162,17 +165,18 @@ def main(argv=None):
     ap.add_argument("--link-status", action="store_true", help="desktop link chal raha hai ya nahi")
     ap.add_argument("--version", action="store_true")
     for _s in (sys.stdout, sys.stderr):                 # Windows cp1252 console par bhi Hindi/Tamil crash na kare
-        try:
+        with contextlib.suppress(Exception):
             _s.reconfigure(errors="replace")
-        except Exception:
-            pass
     a = ap.parse_args(argv)
     if a.version:
-        print(__version__); return 0
+        print(__version__)
+        return 0
     if a.languages:
-        list_languages(); return 0
+        list_languages()
+        return 0
     if a.setup or a.command == "setup":
-        setup(); return 0
+        setup()
+        return 0
     if a.command == "alias":
         return make_alias()
     if a.unlink:

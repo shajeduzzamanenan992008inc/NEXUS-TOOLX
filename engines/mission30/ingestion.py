@@ -9,6 +9,7 @@ and optional security-gated benchmarking. It never auto-publishes to Global.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import uuid
@@ -16,6 +17,7 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.errors import ConflictError, NotFoundError, ValidationFailureError
@@ -273,8 +275,29 @@ class StagedIngestionService:
             checkpoint={"completed_stages": [], "request_binding": request_binding},
             created_by=principal.actor_id,
         )
-        db.add(job)
-        db.flush()
+        try:
+            with db.begin_nested():
+                db.add(job)
+                db.flush()
+        except IntegrityError:
+            # A concurrent submission with the same idempotency key won the
+            # unique-constraint race. Re-read the committed row and replay the
+            # result instead of leaking a raw database integrity error.
+            existing = db.scalar(
+                select(Mission30IngestionJob).where(
+                    Mission30IngestionJob.tenant_id == principal.tenant_id,
+                    Mission30IngestionJob.idempotency_key == key,
+                )
+            )
+            if existing is None:
+                raise ConflictError(
+                    "Concurrent ingestion conflict for idempotency_key; retry the request."
+                ) from None
+            if existing.candidate_hash != candidate_hash:
+                raise ConflictError(
+                    "idempotency_key was already used for a different candidate payload; refusing to overwrite."
+                ) from None
+            return {**serialize_ingestion_job(existing), "idempotent_replay": True}
         record_audit(
             db,
             tenant_id=principal.tenant_id,
@@ -831,7 +854,9 @@ class StagedIngestionService:
             }
         else:
             if submission.status not in {TemporaryRegistryStatus.TESTING_IN_PROGRESS.value}:
-                try:
+                # If an earlier crashed worker left the tool in a state that
+                # cannot be marked, verification itself will validate/reject.
+                with contextlib.suppress(ConflictError):
                     self.state_machine.mark_testing(
                         db,
                         principal=principal,
@@ -839,10 +864,6 @@ class StagedIngestionService:
                         submission_id=submission.id,
                         job_id=job.id,
                     )
-                except ConflictError:
-                    # If an earlier crashed worker left the tool in a state that
-                    # cannot be marked, verification itself will validate/reject.
-                    pass
             result = self.state_machine.record_verification(
                 db,
                 principal=principal,

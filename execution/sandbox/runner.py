@@ -17,6 +17,7 @@ the runner never silently downgrades to a weaker isolation mode.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -51,6 +52,7 @@ class SandboxResult:
     sandbox_mode: str = DEVELOPMENT_SANDBOX_BACKEND
     timed_out: bool = False
     memory_exceeded: bool = False
+    output_exceeded: bool = False
     static_report: dict[str, Any] | None = None
     attestation: dict[str, Any] | None = None
 
@@ -64,9 +66,11 @@ class SandboxBackend:
     hardened: bool
     isolation_class: str
     attestation: dict[str, Any]
+    availability: Callable[[], dict[str, Any]] | None = None
 
 
 _BACKENDS: dict[str, SandboxBackend] = {}
+_builtin_backends_loaded = False
 
 
 def register_sandbox_backend(
@@ -76,6 +80,7 @@ def register_sandbox_backend(
     hardened: bool,
     isolation_class: str,
     attestation: dict[str, Any] | None = None,
+    availability: Callable[[], dict[str, Any]] | None = None,
 ) -> SandboxBackend:
     """Register an execution backend (used by hardened production deployments/tests)."""
     normalized = (name or "").strip().lower()
@@ -87,37 +92,72 @@ def register_sandbox_backend(
         hardened=bool(hardened),
         isolation_class=isolation_class,
         attestation=dict(attestation or {"class": isolation_class, "hardened": bool(hardened)}),
+        availability=availability,
     )
     _BACKENDS[normalized] = backend
     return backend
 
 
+def _load_builtin_backends() -> None:
+    """Import built-in hardened backends lazily (registers them once)."""
+    global _builtin_backends_loaded
+    if _builtin_backends_loaded:
+        return
+    _builtin_backends_loaded = True
+    # Optional hardened backend import failure must not break the dev backend.
+    with contextlib.suppress(Exception):
+        import execution.sandbox.hardened_backend  # noqa: F401
+
+
+def _backend_availability(backend: SandboxBackend) -> dict[str, Any]:
+    if backend.availability is None:
+        return {"available": True, "isolation_attested": True, "reason": "ok"}
+    try:
+        result = backend.availability()
+        return dict(result) if isinstance(result, dict) else {"available": False, "reason": "probe-error"}
+    except Exception as exc:  # noqa: BLE001 - availability probing never crashes
+        return {"available": False, "reason": f"probe-error:{type(exc).__name__}"}
+
+
 def available_sandbox_backends() -> list[dict[str, Any]]:
     """Return capability/attestation metadata for all registered backends."""
-    return [
-        {
-            "name": backend.name,
-            "hardened": backend.hardened,
-            "isolation_class": backend.isolation_class,
-            "attestation": dict(backend.attestation),
-        }
-        for backend in _BACKENDS.values()
-    ]
+    _load_builtin_backends()
+    rows: list[dict[str, Any]] = []
+    for backend in _BACKENDS.values():
+        availability = _backend_availability(backend)
+        rows.append(
+            {
+                "name": backend.name,
+                "hardened": backend.hardened,
+                "isolation_class": backend.isolation_class,
+                "attestation": dict(backend.attestation),
+                "available": bool(availability.get("available", False)),
+                "availability": availability,
+            }
+        )
+    return rows
 
 
 def sandbox_capabilities() -> dict[str, Any]:
     """Describe the configured sandbox backend and production readiness."""
+    _load_builtin_backends()
     settings = get_settings()
     configured = (settings.sandbox_backend or "").strip().lower()
     backend = _BACKENDS.get(configured)
+    availability = _backend_availability(backend) if backend else {"available": False, "reason": "backend-not-registered"}
+    available = bool(backend is not None and availability.get("available", False))
+    hardened = bool(backend and backend.hardened)
+    attested = bool(availability.get("isolation_attested", False)) if hardened else False
     return {
         "configured_backend": configured,
-        "available": backend is not None,
-        "hardened": bool(backend and backend.hardened),
+        "available": available,
+        "hardened": hardened,
         "isolation_class": backend.isolation_class if backend else "unavailable",
         "attestation": dict(backend.attestation) if backend else None,
+        "availability": availability,
+        "isolation_attested": attested,
         "environment": settings.app_env,
-        "production_ready": bool(backend and backend.hardened),
+        "production_ready": bool(backend and hardened and available and attested),
         "backends": available_sandbox_backends(),
     }
 
@@ -336,6 +376,7 @@ register_sandbox_backend(
 
 def resolve_sandbox_backend(settings: Any | None = None) -> SandboxBackend:
     """Resolve the configured backend, failing closed when unavailable or unsafe."""
+    _load_builtin_backends()
     cfg = settings or get_settings()
     name = (cfg.sandbox_backend or "").strip().lower()
     backend = _BACKENDS.get(name)
@@ -343,6 +384,30 @@ def resolve_sandbox_backend(settings: Any | None = None) -> SandboxBackend:
         raise SecurityViolationError(
             f"Configured sandbox backend '{name}' is not available; refusing to execute untrusted code.",
             details={"sandbox_backend": name, "available": sorted(_BACKENDS)},
+        )
+    availability = _backend_availability(backend)
+    if not availability.get("available", False):
+        # Audit failure must not change fail-closed behavior.
+        with contextlib.suppress(Exception):
+            from execution.sandbox.hardened_backend import write_sandbox_audit
+
+            write_sandbox_audit(
+                {
+                    "backend": name,
+                    "outcome": "blocked",
+                    "reason": availability.get("reason", "unavailable"),
+                    "stage": "backend_resolution",
+                }
+            )
+        raise SecurityViolationError(
+            f"Sandbox backend '{name}' is unavailable on this host "
+            f"({availability.get('reason', 'unavailable')}); refusing execution; no host fallback is permitted.",
+            details={
+                "sandbox_backend": name,
+                "hardened": backend.hardened,
+                "reason": availability.get("reason", "unavailable"),
+                "availability": availability,
+            },
         )
     if cfg.is_production and not backend.hardened:
         raise SecurityViolationError(
@@ -353,6 +418,16 @@ def resolve_sandbox_backend(settings: Any | None = None) -> SandboxBackend:
                 "sandbox_backend": name,
                 "hardened": backend.hardened,
                 "isolation_class": backend.isolation_class,
+            },
+        )
+    if cfg.is_production and not availability.get("isolation_attested", False):
+        raise SecurityViolationError(
+            f"Sandbox backend '{name}' has not passed real isolation self-tests; "
+            "refusing hardened production execution until the sandbox self-test attestation passes.",
+            details={
+                "sandbox_backend": name,
+                "hardened": backend.hardened,
+                "availability": availability,
             },
         )
     return backend

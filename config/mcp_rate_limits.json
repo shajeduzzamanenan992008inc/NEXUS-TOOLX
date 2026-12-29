@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "window_seconds": 60,
+  "per_user": 300,
+  "per_agent": 300,
+  "per_session": 180,
+  "per_tool": 120,
+  "global_limit": 1200,
+  "burst_multiplier": 1.0,
+  "max_concurrent_per_user": 8,
+  "max_concurrent_global": 32,
+  "lease_seconds": 30,
+  "fallback_mode": "memory",
+  "audit_denials": true
+}

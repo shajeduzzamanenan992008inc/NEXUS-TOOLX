@@ -206,7 +206,9 @@ def test_streamable_http_real_client_lifecycle_and_errors(mcp_http_server: dict)
                     tools = await session.list_tools()
                     names = {t.name for t in tools.tools}
                     assert {"nexus_discover_tools", "nexus_execute_tool"} <= names
-                    assert len(names) == 9
+                    # The MCP catalog has 17 registered tools (9 core tools plus
+                    # the 8 reverse-engineering tools added in Mission 28).
+                    assert len(names) == 17
 
                     discovered = await session.call_tool("nexus_discover_tools", {"query": "calculator", "page_size": 20})
                     payload = json.loads(_result_text(discovered))

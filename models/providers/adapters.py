@@ -13,6 +13,8 @@ import os
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -88,6 +90,27 @@ def classify_provider_error(exc: Exception) -> str:
 
 def is_retryable_error(error_kind: str) -> bool:
     return error_kind in {"rate_limit", "timeout", "network", "server_error"}
+
+
+def extract_retry_after_seconds(exc: Exception, *, default: float = 0.0) -> float:
+    """Read a bounded Retry-After value (seconds or HTTP-date) from a 429/503."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return default
+    raw = (exc.response.headers.get("Retry-After") or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.0, min(float(raw), 60.0))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        delta = (when - datetime.now(UTC)).total_seconds()
+        return max(0.0, min(delta, 60.0))
+    except (TypeError, ValueError, OverflowError):
+        return default
 
 
 def _extract_model_ids(provider_type: str, data: Any) -> list[str]:
@@ -357,8 +380,14 @@ async def invoke_provider_with_retry(
     req: CompletionRequest,
     max_attempts: int = 2,
     retry_backoff_seconds: float = 0.15,
+    max_retry_after_seconds: float = 10.0,
 ) -> CompletionResponse:
-    """Invoke a provider with bounded retry for transient error kinds only."""
+    """Invoke a provider with bounded retry and Retry-After support.
+
+    Only transient error kinds are retried. A provider-supplied Retry-After
+    header overrides the base backoff but is capped by
+    ``max_retry_after_seconds`` so one provider cannot stall a request.
+    """
     last_exc: Exception | None = None
     attempts = max(1, min(max_attempts, 3))
     for attempt in range(1, attempts + 1):
@@ -373,7 +402,9 @@ async def invoke_provider_with_retry(
         except Exception as exc:  # noqa: BLE001 - classified and re-raised below
             last_exc = exc
             if attempt < attempts and is_retryable_error(classify_provider_error(exc)):
-                await asyncio.sleep(retry_backoff_seconds * attempt)
+                retry_after = extract_retry_after_seconds(exc)
+                delay = max(retry_backoff_seconds * attempt, min(retry_after, max_retry_after_seconds))
+                await asyncio.sleep(delay)
                 continue
             raise
     assert last_exc is not None  # pragma: no cover - loop always returns or raises

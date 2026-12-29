@@ -12,8 +12,8 @@ isolated sandbox). Remediation never publishes to the Global Registry.
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -175,9 +175,13 @@ class TemporaryRemediationService:
             return None
         candidates: list[ast.FunctionDef] = []
         for node in tree.body:
-            if isinstance(node, ast.FunctionDef) and not node.decorator_list and not node.name.startswith("_"):
-                if node.args.args:
-                    candidates.append(node)
+            if (
+                isinstance(node, ast.FunctionDef)
+                and not node.decorator_list
+                and not node.name.startswith("_")
+                and node.args.args
+            ):
+                candidates.append(node)
         if not candidates:
             return None
         helper = candidates[0]
@@ -201,9 +205,9 @@ class TemporaryRemediationService:
             v.version
             for v in db.scalars(select(ToolVersion).where(ToolVersion.tool_id == tool.id))
         }
-        base = (tool.version or "1.0.0").split(".r", 1)[0][:38]
+        base = (tool.version or "1.0.0").split("-", 1)[0][:38]
         for idx in range(1, 100):
-            candidate = f"{base}.r{idx}"
+            candidate = f"{base}-r{idx}"
             if candidate not in existing:
                 return candidate
         raise ConflictError("Unable to allocate a unique remediation version.")
@@ -635,17 +639,15 @@ class TemporaryRemediationService:
             )
             submission = db.get(TemporaryRegistry, submission.id) or submission
         if submission.status != TemporaryRegistryStatus.TESTING_IN_PROGRESS.value:
-            try:
+            # Submission statuses that cannot transition to TESTING_IN_PROGRESS
+            # are still validated by the authoritative verification pipeline.
+            with contextlib.suppress(ConflictError):
                 self.state_machine.mark_testing(
                     db,
                     principal=principal,
                     tool_id=tool.id,
                     submission_id=submission.id,
                 )
-            except ConflictError:
-                # Submission statuses that cannot transition to TESTING_IN_PROGRESS
-                # are still validated by the authoritative verification pipeline.
-                pass
         result = self.state_machine.record_verification(
             db,
             principal=principal,

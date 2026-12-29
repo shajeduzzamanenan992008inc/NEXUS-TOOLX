@@ -33,6 +33,7 @@ from engines.reverse_engineering.catalog import (
     provider_status_map,
 )
 from engines.reverse_engineering.native_analyzers import REA_NATIVE_HANDLERS
+from engines.reverse_engineering.proprietary_alternatives import NATIVE_REPLACEMENT_HANDLERS
 from execution.runtime.executor import register_native_handler
 from storage.models import (
     TemporaryRegistry,
@@ -48,6 +49,8 @@ REA_REPOSITORY = "https://github.com/morluto/rea"
 REA_COMMIT = "a155cecd96e1b93a838cc278d74d9c9b45b06276"
 REA_VERSION = "7.1.0"
 NAMESPACE = "nexus.re"
+NATIVE_REPLACEMENT_NAMESPACE = "nexus.re.native"
+NATIVE_REPLACEMENT_VERSION = "1.0.0"
 CATEGORY = "authorized_reverse_engineering"
 
 _NATIVE_IMPLEMENTATIONS: dict[str, dict[str, Any]] = {
@@ -207,14 +210,87 @@ _NATIVE_IMPLEMENTATIONS: dict[str, dict[str, Any]] = {
 }
 
 
+_NATIVE_REPLACEMENT_IMPLEMENTATIONS: dict[str, dict[str, Any]] = {
+    "read_file_bytes": {
+        "risk_level": "read-only",
+        "required_scopes": ["reverse_engineering:analyze"],
+        "description": (
+            "Bounded file-offset byte read implemented in-process by NEXUS. "
+            "Lawful compatible replacement for hopper.read_bytes; virtual-address "
+            "translation is not performed."
+        ),
+        "replaces": "hopper.read_bytes",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Absolute local file path."},
+                "offset": {"type": "integer", "minimum": 0},
+                "length": {"type": "integer", "minimum": 1, "maximum": 4096},
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "sha256": {"type": "string"},
+                "bytes_hex": {"type": "string"},
+                "offset": {"type": "integer"},
+                "length": {"type": "integer"},
+            },
+            "required": ["sha256", "bytes_hex", "offset", "length"],
+        },
+    },
+    "search_file_bytes": {
+        "risk_level": "read-only",
+        "required_scopes": ["reverse_engineering:analyze"],
+        "description": (
+            "Bounded masked byte search over local file bytes implemented in-process by NEXUS. "
+            "Lawful compatible replacement for hopper.search_bytes; loaded-image memory "
+            "sections are not modeled."
+        ),
+        "replaces": "hopper.search_bytes",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Absolute local file path."},
+                "pattern": {"type": "string", "description": "Hex byte pairs with ?? wildcards."},
+                "offset": {"type": "integer", "minimum": 0},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+            },
+            "required": ["path", "pattern"],
+            "additionalProperties": False,
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "sha256": {"type": "string"},
+                "count": {"type": "integer"},
+                "matches": {"type": "array"},
+            },
+            "required": ["sha256", "count", "matches"],
+        },
+    },
+}
+
+
 def implemented_tool_names() -> list[str]:
     return sorted(_NATIVE_IMPLEMENTATIONS)
+
+
+def implemented_replacement_tool_names() -> list[str]:
+    return sorted(_NATIVE_REPLACEMENT_IMPLEMENTATIONS)
 
 
 def register_re_handlers() -> None:
     for name, handler in REA_NATIVE_HANDLERS.items():
         if name in _NATIVE_IMPLEMENTATIONS:
             register_native_handler(f"{NAMESPACE}.{name}", handler)
+    # Lawful native replacements for proprietary Hopper capabilities are
+    # registered under their real executor keys so registry/API/MCP execution
+    # reaches them through SecureExecutionEngine rather than direct calls only.
+    for key, handler in NATIVE_REPLACEMENT_HANDLERS.items():
+        register_native_handler(key, handler)
 
 
 def _resource_test_bytes() -> bytes:
@@ -263,6 +339,193 @@ def _run_adapter_selftest(name: str) -> dict[str, Any]:
         result = handler(params, principal, None)
         assert isinstance(result, dict), "adapter must return a JSON object"
         return {"ok": True, "keys": sorted(result), "fixture_sha256": hashlib.sha256(raw_bytes).hexdigest()}
+
+
+def _run_native_replacement_selftest(name: str) -> dict[str, Any]:
+    key = f"{NATIVE_REPLACEMENT_NAMESPACE}.{name}"
+    handler = NATIVE_REPLACEMENT_HANDLERS[key]
+    principal = Principal(
+        actor_id="nexus-re-replacement-selftest",
+        actor_type="system",
+        tenant_id="selftest",
+        role=UserRole.ADMIN,
+        scopes=["*"],
+        autonomy_level=AutonomyLevel.L2,
+    )
+    with tempfile.TemporaryDirectory(prefix="nexus-re-replacement-selftest-") as tmp:
+        fixture = Path(tmp) / "sample.bin"
+        raw_bytes = bytes([0x4D, 0x5A, 0x90, 0x00, 0xDE, 0xAD, 0xBE, 0xEF])
+        fixture.write_bytes(raw_bytes)
+        if name == "read_file_bytes":
+            params: dict[str, Any] = {"path": str(fixture.resolve()), "offset": 2, "length": 4}
+        else:
+            params = {"path": str(fixture.resolve()), "pattern": "de ad be ef"}
+        result = handler(params, principal, None)
+        assert isinstance(result, dict), "native replacement must return a JSON object"
+        assert result.get("sha256") == hashlib.sha256(raw_bytes).hexdigest()
+        return {
+            "ok": True,
+            "keys": sorted(result),
+            "fixture_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "replaces": _NATIVE_REPLACEMENT_IMPLEMENTATIONS[name]["replaces"],
+        }
+
+
+def _seed_native_replacement_tool(
+    db: Session,
+    tenant_id: str,
+    name: str,
+    impl: dict[str, Any],
+    selftest: dict[str, Any],
+) -> bool:
+    """Idempotently seed one verified native replacement into Global scope."""
+    canonical = f"{NATIVE_REPLACEMENT_NAMESPACE}.{name}"
+    existing = db.scalar(
+        select(ToolRegistryRecord).where(
+            ToolRegistryRecord.tenant_id == tenant_id,
+            ToolRegistryRecord.registry_scope == RegistryScope.GLOBAL.value,
+            ToolRegistryRecord.namespace == NATIVE_REPLACEMENT_NAMESPACE,
+            ToolRegistryRecord.name == name,
+        )
+    )
+    if existing is not None:
+        return False
+    tags = sorted(
+        {
+            "rea",
+            "reverse-engineering",
+            "provider:nexus-native",
+            "compatible-replacement",
+            f"replaces:{impl['replaces']}",
+            f"risk:{impl['risk_level']}",
+        }
+    )
+    compatibility = {
+        "mcp": True,
+        "sandbox": False,
+        "hardened_sandbox": False,
+        "native_adapter": True,
+        "license_spdx": "MIT",
+        "provider_status": "VERIFIED",
+        "integration_status": "verified-global-replacement",
+        "compatible_replacement_for": impl["replaces"],
+    }
+    spec_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "namespace": NATIVE_REPLACEMENT_NAMESPACE,
+                "name": name,
+                "input_schema": impl["input_schema"],
+                "output_schema": impl["output_schema"],
+                "version": NATIVE_REPLACEMENT_VERSION,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    tool = ToolRegistryRecord(
+        tenant_id=tenant_id,
+        registry_scope=RegistryScope.GLOBAL.value,
+        namespace=NATIVE_REPLACEMENT_NAMESPACE,
+        name=name,
+        description=impl["description"],
+        category=CATEGORY,
+        source=ToolSource.NATIVE.value,
+        creator="nexus-rea-adapter",
+        version=NATIVE_REPLACEMENT_VERSION,
+        trust_status=TrustStatus.APPROVED.value,
+        security_status="verified",
+        test_status="passed",
+        execution_status="enabled",
+        lifecycle_status="active",
+        input_schema=impl["input_schema"],
+        output_schema=impl["output_schema"],
+        compatibility=compatibility,
+        tags=tags,
+        dedup_hash=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        canonical_id=canonical,
+        source_repository="nexus://native-replacements",
+        source_mcp_server="",
+        original_tool_id=name,
+        runtime_requirements={
+            "implementation": "engines/reverse_engineering/proprietary_alternatives.py",
+            "compatible_replacement_for": impl["replaces"],
+        },
+    )
+    db.add(tool)
+    db.flush()
+    db.add(
+        ToolVersion(
+            tenant_id=tenant_id,
+            tool_id=tool.id,
+            version=NATIVE_REPLACEMENT_VERSION,
+            changelog=(
+                f"NEXUS-native compatible replacement for {impl['replaces']} "
+                "(lawful in-process implementation, no proprietary binary required)."
+            ),
+            code_hash=spec_hash,
+            input_schema=impl["input_schema"],
+            output_schema=impl["output_schema"],
+            source_revision="",
+            manifest={
+                "license_spdx": "MIT",
+                "adapter": "engines/reverse_engineering/proprietary_alternatives.py",
+                "compatible_replacement_for": impl["replaces"],
+                "selftest": selftest,
+            },
+            dependencies=[],
+            compatibility=compatibility,
+            integrity_hash=spec_hash,
+            is_active=True,
+            created_by="nexus-rea-adapter",
+        )
+    )
+    db.add(
+        ToolPermission(
+            tenant_id=tenant_id,
+            tool_id=tool.id,
+            permission=",".join(impl["required_scopes"]),
+            risk_level=impl["risk_level"],
+            required_autonomy="L2",
+            justification=(
+                f"Bounded read-only local analysis replacing {impl['replaces']}; "
+                "paths and offsets are validated, no proprietary binary or network is used."
+            ),
+        )
+    )
+    db.add(
+        ToolProvenance(
+            tenant_id=tenant_id,
+            tool_id=tool.id,
+            origin_type="nexus_native_replacement",
+            origin_ref="engines/reverse_engineering/proprietary_alternatives.py",
+            license_spdx="MIT",
+            author_identity="NEXUS TOOLX native replacement",
+            artifact_sha256=spec_hash,
+            verified_at=utc_now(),
+            notes={
+                "compatible_replacement_for": impl["replaces"],
+                "original_proprietary_binary_not_installed": True,
+                "external_mcp_dependency": False,
+            },
+        )
+    )
+    db.add(
+        ToolTest(
+            tenant_id=tenant_id,
+            tool_id=tool.id,
+            version=NATIVE_REPLACEMENT_VERSION,
+            test_suite="mission32_native_replacement_selftest",
+            status="passed",
+            passed_count=1,
+            failed_count=0,
+            details={
+                "selftest": selftest,
+                "compatible_replacement_for": impl["replaces"],
+                "independent_verification_suite": "tests/test_mission32_rea_alternatives.py",
+            },
+        )
+    )
+    return True
 
 
 def _base_record(
@@ -599,6 +862,15 @@ def seed_re_tools(db: Session, tenant_id: str) -> dict[str, Any]:
         else:
             _seed_temporary_tool(db, tenant_id, item, provider_statuses)
             created_temporary += 1
+    replacements_created = 0
+    for name, impl in _NATIVE_REPLACEMENT_IMPLEMENTATIONS.items():
+        try:
+            selftest = _run_native_replacement_selftest(name)
+        except Exception as exc:  # noqa: BLE001 - gate must fail closed
+            failed_selftests.append(f"native.{name}:{type(exc).__name__}")
+            continue
+        if _seed_native_replacement_tool(db, tenant_id, name, impl, selftest):
+            replacements_created += 1
     db.flush()
     return {
         "catalog_count": len(catalog_tools()),
@@ -607,15 +879,19 @@ def seed_re_tools(db: Session, tenant_id: str) -> dict[str, Any]:
         "skipped_existing": skipped,
         "failed_adapter_selftests": failed_selftests,
         "implemented_tools": implemented_tool_names(),
+        "native_replacements_created": replacements_created,
+        "native_replacement_tools": implemented_replacement_tool_names(),
     }
 
 
 __all__ = [
     "CATEGORY",
     "NAMESPACE",
+    "NATIVE_REPLACEMENT_NAMESPACE",
     "REA_COMMIT",
     "REA_REPOSITORY",
     "REA_VERSION",
+    "implemented_replacement_tool_names",
     "implemented_tool_names",
     "register_re_handlers",
     "seed_re_tools",
