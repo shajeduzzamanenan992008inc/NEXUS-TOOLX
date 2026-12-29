@@ -53,6 +53,10 @@ MISSION_TYPES = (
 
 
 def serialize_mission(mission: AutonomousMission) -> dict[str, Any]:
+    checkpoint = dict(mission.checkpoint or {})
+    if checkpoint.get("last_error"):
+        checkpoint["last_error"] = "An internal error occurred while running the mission."
+
     return {
         "id": mission.id,
         "tenant_id": mission.tenant_id,
@@ -60,7 +64,7 @@ def serialize_mission(mission: AutonomousMission) -> dict[str, Any]:
         "objective": mission.objective,
         "status": mission.status,
         "policy": mission.policy or {},
-        "checkpoint": mission.checkpoint or {},
+        "checkpoint": checkpoint,
         "summary": mission.summary or {},
         "total_tasks": mission.total_tasks,
         "completed_tasks": mission.completed_tasks,
