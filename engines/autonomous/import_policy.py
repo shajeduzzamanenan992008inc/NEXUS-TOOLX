@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -32,6 +33,7 @@ from storage.models import (
 )
 
 POLICY_MODES = {"ask", "all_allow"}
+logger = logging.getLogger(__name__)
 
 
 def _serialize_auth(row: ExternalAgentAuthorization) -> dict[str, Any]:
@@ -510,8 +512,11 @@ class ExternalAgentPolicyService:
                 persist=True,
             )
         except Exception as exc:  # noqa: BLE001 - keep request evidence and fail closed
+            logger.exception(
+                "External import verification failed for request_id=%s", row.id
+            )
             row.status = "verification_failed"
-            row.reason = f"{type(exc).__name__}: {exc}"[:1000]
+            row.reason = "Verification failed due to an internal error."
             row.summary = {
                 **(row.summary or {}),
                 "verification_status": "failed",
