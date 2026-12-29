@@ -558,9 +558,14 @@ class ExternalAgentPolicyService:
                     status="READY_FOR_PUBLICATION",
                     reason="Verified in Temporary Registry; Global promotion still requires backend registry gates.",
                 )
-            except Exception as exc:  # noqa: BLE001 - fail closed with evidence
+            except Exception:  # noqa: BLE001 - fail closed with evidence
+                logger.exception(
+                    "Temporary registry submission failed for request_id=%s tool_id=%s",
+                    row.id,
+                    run.tool_id,
+                )
                 row.status = "verification_failed"
-                row.reason = f"Temporary registry submission failed: {type(exc).__name__}: {exc}"[:1000]
+                row.reason = "Temporary registry submission failed due to an internal error."
                 row.summary = {
                     **(row.summary or {}),
                     "verification_status": "failed",

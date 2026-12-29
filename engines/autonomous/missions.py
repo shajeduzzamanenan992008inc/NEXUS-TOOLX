@@ -8,6 +8,7 @@ evidence and remain subject to existing backend registry gates.
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -29,6 +30,8 @@ from storage.models import (
     AutonomousMissionTask,
     ToolRegistryRecord,
 )
+
+logger = logging.getLogger(__name__)
 
 CLASSIFICATIONS = (
     "VERIFIED_AND_ELIGIBLE",
@@ -442,11 +445,12 @@ class AutonomousMissionService:
             )
             db.commit()
             return mission
-        except Exception as exc:  # noqa: BLE001 - persist failure state for resume
+        except Exception:  # noqa: BLE001 - persist failure state for resume
             db.rollback()
+            logger.exception("Autonomous mission %s failed to run", mission_id)
             mission = self.get_mission(db, principal=principal, mission_id=mission_id)
             mission.status = "failed"
-            mission.error_message = f"{type(exc).__name__}: {exc}"[:1000]
+            mission.error_message = "An internal error occurred while running the mission."
             mission.checkpoint = {
                 **(mission.checkpoint or {}),
                 "last_error": mission.error_message,
