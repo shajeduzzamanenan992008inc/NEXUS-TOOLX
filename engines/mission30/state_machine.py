@@ -16,14 +16,11 @@ from sqlalchemy.orm import Session
 from core.errors import ConflictError, NotFoundError, ValidationFailureError
 from core.types import Principal, TemporaryRegistryStatus, TrustStatus, UserRole
 from engines.mission30.common import iso
-from execution.permissions.audit import record_audit
 from execution.permissions.rbac import require_role, require_scope, require_tenant_match
 from registry.registries import (
     PAUSED_STATUSES,
-    PRIVATE_SCOPES,
     PUBLIC_SCOPE,
     QUARANTINE_SCOPE,
-    TEMPORARY_SCOPE,
     TEMPORARY_STATUS_GROUP,
     RegistryStructureService,
     registry_of,

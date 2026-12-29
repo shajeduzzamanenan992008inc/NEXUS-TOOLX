@@ -172,7 +172,7 @@ def mcp_http_server(tmp_path_factory: pytest.TempPathFactory):
         }
     )
     env.pop("NEXUS_API_KEY", None)
-    seeded = subprocess.run(
+    seeded = subprocess.run(  # noqa: S603 - fixed local seed command with sys.executable
         [sys.executable, "-c", SEED_SCRIPT],
         cwd=str(ROOT),
         env=env,
@@ -193,7 +193,7 @@ def mcp_http_server(tmp_path_factory: pytest.TempPathFactory):
 
     log_path = tmp / "mcp33_http_server.log"
     log_file = log_path.open("w", encoding="utf-8")
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603 - fixed local test server command
         [
             sys.executable,
             "main.py",
@@ -267,14 +267,16 @@ def _call_http_tool(url: str, token: str, tool_name: str, arguments: dict) -> tu
     """Open a real SDK Streamable HTTP session and return (is_error, text)."""
 
     async def _run() -> tuple[bool, str]:
-        async with httpx.AsyncClient(
-            timeout=30.0, headers={"Authorization": f"Bearer {token}"}
-        ) as http:
-            async with streamable_http_client(url, http_client=http) as streams:
-                async with ClientSession(streams[0], streams[1]) as session:
-                    await session.initialize()
-                    result = await session.call_tool(tool_name, arguments)
-                    return _result_is_error(result), _result_text(result)
+        async with (
+            httpx.AsyncClient(
+                timeout=30.0, headers={"Authorization": f"Bearer {token}"}
+            ) as http,
+            streamable_http_client(url, http_client=http) as streams,
+            ClientSession(streams[0], streams[1]) as session,
+        ):
+            await session.initialize()
+            result = await session.call_tool(tool_name, arguments)
+            return _result_is_error(result), _result_text(result)
 
     return asyncio.run(_run())
 
