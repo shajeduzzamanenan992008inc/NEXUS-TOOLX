@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="360" viewBox="0 0 1440 360" role="img" aria-labelledby="title desc">
+<title id="title">NEXUS TOOLX — Universal AI Intelligence and Capability Infrastructure</title>
+<desc id="desc">Original geometric neural-network banner in cyan, violet and mint. No photograph or portrait.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111C33"/><stop offset="1" stop-color="#080D1B"/></linearGradient>
+ <linearGradient id="signal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#27D9FF"/><stop offset="1" stop-color="#8B6CFF"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#27D9FF" stop-opacity=".22"/><stop offset="1" stop-color="#27D9FF" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#91A3C2" stroke-opacity=".11"/></pattern>
+ <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
+ <style>
+ .txt{font-family:Inter,Segoe UI,Arial,sans-serif}.mono{font-family:ui-monospace,Consolas,monospace;letter-spacing:3px}
+ .pulse{transform-box:fill-box;transform-origin:center;animation:pulse 3.2s ease-in-out infinite}
+ .flow{stroke-dasharray:8 10;animation:dash 18s linear infinite}
+ @keyframes pulse{0%,100%{opacity:.45;transform:scale(.92)}50%{opacity:1;transform:scale(1.08)}}
+ @keyframes dash{to{stroke-dashoffset:-720}}
+ @media(prefers-reduced-motion:reduce){.pulse,.flow{animation:none;display:none}}
+ </style>
+</defs>
+<rect width="1440" height="360" rx="24" fill="url(#bg)"/><rect width="1440" height="360" rx="24" fill="url(#grid)"/>
+<circle cx="240" cy="175" r="230" fill="url(#glow)" filter="url(#soft)"/><circle cx="1270" cy="40" r="260" fill="#8B6CFF" opacity=".08" filter="url(#soft)"/>
+<g fill="none" stroke="#91A3C2" stroke-opacity=".22" stroke-width="1.5"><path d="M930 46 1050 102 1170 52 1290 116 1390 70M930 46 950 190 1080 260 1170 52M1050 102 1100 190 1290 116 1360 260M950 190 1100 190 1220 320 1360 260 1390 70M850 290 950 190 1080 260 1220 320 1360 260"/></g>
+<g fill="#27D9FF" opacity=".75"><circle cx="930" cy="46" r="3"/><circle cx="1050" cy="102" r="3"/><circle cx="1170" cy="52" r="3"/><circle cx="1290" cy="116" r="3"/><circle cx="1390" cy="70" r="3"/><circle cx="950" cy="190" r="3"/><circle cx="1100" cy="190" r="3"/><circle cx="1080" cy="260" r="3"/><circle cx="1220" cy="320" r="3"/><circle cx="1360" cy="260" r="3"/></g>
+<path class="flow" d="M930 46 1050 102 1170 52 1290 116 1360 260" fill="none" stroke="url(#signal)" stroke-width="3"/>
+<g transform="translate(95 62)"><path d="M115 8 212 64 212 176 115 232 18 176 18 64Z" fill="#080D1B" stroke="url(#signal)" stroke-width="8"/><path d="M64 180V58L166 180V58" fill="none" stroke="url(#signal)" stroke-width="13" stroke-linejoin="round"/><circle class="pulse" cx="64" cy="58" r="10" fill="#27D9FF"/><circle class="pulse" cx="64" cy="180" r="10" fill="#27D9FF" style="animation-delay:.5s"/><circle class="pulse" cx="166" cy="58" r="10" fill="#8B6CFF" style="animation-delay:1s"/><circle class="pulse" cx="166" cy="180" r="10" fill="#36E6B0" style="animation-delay:1.5s"/></g>
+<g class="txt"><text x="370" y="150" fill="#F4F7FC" font-size="64" font-weight="800" letter-spacing="2">NEXUS TOOLX</text><text x="374" y="198" fill="#27D9FF" font-size="24" font-weight="700" letter-spacing="4">UNIVERSAL AI INTELLIGENCE INFRASTRUCTURE</text><text x="374" y="244" fill="#91A3C2" font-size="18">MCP Gateway · Multi-Agent Orchestration · Tool Intelligence · Secure Execution</text><text class="mono" x="374" y="294" fill="#36E6B0" font-size="12">CONNECT / REASON / VERIFY / EXECUTE / EVOLVE</text></g>
+<rect x="1" y="1" width="1438" height="358" rx="23" fill="none" stroke="#27D9FF" stroke-opacity=".3"/>
+</svg>
