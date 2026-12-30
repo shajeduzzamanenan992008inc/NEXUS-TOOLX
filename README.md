@@ -3,60 +3,149 @@
 </p>
 
 <p align="center">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+"></a>
-  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-SDK%202.4.1-27D9FF?logo=protocols.io&logoColor=080D1B" alt="MCP SDK 2.4.1"></a>
-  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI"></a>
-  <a href="https://react.dev/"><img src="https://img.shields.io/badge/Dashboard-React%20%2B%20TypeScript-3178C6?logo=react&logoColor=white" alt="React and TypeScript"></a>
-  <img src="https://img.shields.io/badge/Release-1.0.0--rc.1-8B6CFF" alt="Release candidate 1.0.0">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Attribution%20%2B%20Non--Commercial-FFBE55" alt="Attribution non-commercial license"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12+"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-SDK%20v2-27D9FF?style=for-the-badge" alt="MCP SDK v2"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/Dashboard-React%20%2B%20TypeScript-3178C6?style=for-the-badge&logo=react&logoColor=white" alt="React TypeScript"></a>
+  <img src="https://img.shields.io/badge/Release-1.0.0--rc.1-8B6CFF?style=for-the-badge" alt="Release candidate 1.0.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Attribution%20%2B%20Non--Commercial-FFBE55?style=for-the-badge" alt="Attribution non-commercial license"></a>
 </p>
 
-<p align="center"><strong>A modular control plane for MCP connectivity, AI orchestration, specialist agents, tool lifecycle management and policy-governed execution.</strong></p>
 <p align="center">
-  <a href="#why-nexus-toolx">Overview</a> · <a href="#capability-map">Capabilities</a> · <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/">Documentation</a>
+  <strong>CONNECT INTELLIGENCE. ORCHESTRATE CAPABILITIES. GOVERN EVERY TOOL.</strong><br>
+  <sub>A modular control plane for MCP connectivity, AI orchestration, specialist profiles, tool intelligence and policy-governed execution.</sub>
+</p>
+
+<p align="center">
+  <a href="#overview">Overview</a> · <a href="#capabilities">Capabilities</a> · <a href="#architecture">Architecture</a> · <a href="#visual-system">Visual system</a> · <a href="#quick-start">Quick start</a> · <a href="#security">Security</a> · <a href="#documentation">Documentation</a>
+</p>
+
+<p align="center">
+  <img src="assets/showcase/social-preview.svg" alt="NEXUS TOOLX social preview gallery" width="84%">
 </p>
 
 ---
 
-## Why NEXUS TOOLX
+## Overview
 
-NEXUS TOOLX is a universal AI intelligence and capability infrastructure project. It brings together a versioned tool registry, MCP gateway, orchestration pipeline, specialist-agent profiles, persistent memory, workflow composition, provider routing and a secure execution boundary.
+**NEXUS TOOLX** is a universal AI intelligence and capability infrastructure project. It connects AI clients and compatible agents to a governed tool ecosystem through a central MCP gateway, REST API, orchestration pipeline, persistent memory, multi-agent coordination, workflow composition and secure execution boundary.
 
-It is designed to connect AI clients and agents to governed tools and repeatable workflows—while keeping permissions, trust state, approval and audit controls in the execution path.
+The platform is designed to make tool use more structured and observable:
 
-> **Scope note:** NEXUS TOOLX is infrastructure for building and governing AI workflows. MCP connectivity, orchestration or tool creation alone does not establish AGI, ASI or autonomous general intelligence.
+- **Discover** capabilities from a tenant-aware registry and connected MCP servers.
+- **Plan** work through the cognitive orchestrator and bounded specialist profiles.
+- **Govern** tool use with scoped permissions, trust states and approval gates.
+- **Execute** through a central security boundary rather than bypassing controls.
+- **Validate** results, retain audit evidence and update eligible memory records.
 
-## Capability map
+> **Research integrity:** NEXUS TOOLX is infrastructure for building and governing AI workflows. MCP connectivity, orchestration, memory or tool creation alone does not establish AGI, ASI or autonomous general intelligence. The specialist roster currently contains deterministic role profiles; it does not imply 13 separately hosted LLMs.
 
-| Area | What is implemented |
+## Platform at a glance
+
+| Area | Repository-backed capability |
 |---|---|
-| **MCP connectivity** | Official MCP Python SDK v2 server with stdio and Streamable HTTP transport paths. |
-| **REST and dashboard** | FastAPI gateway plus a React + TypeScript dashboard. |
-| **Intelligence architecture** | Nine architectural layers and a documented catalogue of 30 intelligence engines. |
-| **Orchestration** | Cognitive orchestrator, intent-to-execution pipeline, model routing and provider runtime. |
-| **Specialist agents** | 13 deterministic specialist profiles spanning research, science, engineering, coding, security, data, strategy, critique, verification, simulation, memory and tool architecture. |
-| **Tool lifecycle** | Native tools, AI-assisted tool factory, import, federation, composition, versioning and lifecycle controls. |
-| **Registry governance** | Separate Global, Temporary and Quarantine registries. |
-| **Secure execution** | RBAC/scope checks, trust-state enforcement, JSON Schema validation, AST checks, sandbox execution and audit records. |
-| **Memory and knowledge** | Eight memory categories, tenant isolation, version history, TTL and secret-pattern blocking. |
-| **Workflow engine** | DAG execution, conditional branches, bounded parallel steps, retries, approval gates and cancellation. |
-| **Engineering intelligence** | Authorized reverse-engineering adapters and capability catalogue; external specialist providers are not bundled. |
-| **Operations** | Installer CLI, diagnostics, integration audit/health/test commands and registry benchmark tooling. |
+| 🟦 Connectivity | Official MCP Python SDK v2 server with stdio and Streamable HTTP paths; FastAPI REST gateway |
+| 🟪 Orchestration | Cognitive orchestrator, intent pipeline, model router and provider runtime |
+| 🧠 Cognition | Reasoning, meta-reasoning, strategic planning, decision, research, synthesis and simulation engines |
+| 🟩 Memory | Eight memory categories, tenant isolation, version history, TTL and secret-pattern filtering |
+| 🧬 Multi-agent | 13 deterministic specialist profiles, bounded collaboration, critic and consensus support |
+| 🟨 Tool intelligence | Discovery, AI-assisted tool factory, imports, MCP federation, composition and lifecycle controls |
+| 🛡️ Security | RBAC, trust-state enforcement, AST checks, schema validation, sandboxing, audit and controlled autonomy |
+| 📊 Operations | React + TypeScript dashboard, installer CLI, diagnostics, integration checks and registry benchmark |
+
+## Capabilities
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🟦 Universal connectivity
+- MCP v2 server
+- stdio and Streamable HTTP paths
+- FastAPI REST gateway
+- External MCP federation client
+- Scoped API-key authentication
+- Client configuration installer
+
+</td>
+<td width="50%" valign="top">
+
+### 🟪 Intelligence orchestration
+- Cognitive orchestrator
+- Intent analysis and planning
+- Model/provider routing
+- Context intelligence
+- Specialist selection
+- Bounded task contracts
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🧠 Memory and knowledge
+- Eight memory categories
+- Tenant-isolated records
+- Version history and TTL
+- Secret-pattern filtering
+- Knowledge graph support
+- Deterministic lexical-hash fallback
+
+</td>
+<td width="50%" valign="top">
+
+### 🧰 Tool ecosystem
+- Native tool registry
+- AI-assisted tool factory
+- Imported/federated tool lifecycle
+- DAG workflow composition
+- Retries, parallel branches and cancellation
+- Global / Temporary / Quarantine separation
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🛡️ Secure execution
+- RBAC and scoped permissions
+- Trust lifecycle checks
+- AST static audit
+- JSON Schema validation
+- Isolated sandbox execution
+- Timeout, memory and process monitoring
+
+</td>
+<td width="50%" valign="top">
+
+### 📈 Engineering and operations
+- Authorized reverse-engineering adapters
+- Capability and performance assessment
+- Verification and recovery intelligence
+- Installer and diagnostics CLI
+- Integration audit / health / test
+- 10,500-record registry benchmark command
+
+</td>
+</tr>
+</table>
 
 ## Architecture
 
-The architecture is organized into nine logical layers. The diagram illustrates the documented dependency flow; implementation details live in [docs/architecture.md](docs/architecture.md).
+NEXUS TOOLX is documented as a **nine-layer architecture with 30 intelligence engines**. This is a logical map of the repository architecture, not a claim that every engine is an independent model.
+
+### 1. Nine-layer intelligence architecture
 
 ~~~mermaid
-flowchart LR
-    L1["L1 · Connectivity<br/>MCP v2 / FastAPI"] e1@--> L2["L2 · Orchestration<br/>Cognitive Router"]
-    L2 e2@--> L3["L3 · Cognition<br/>Reasoning / Planning"]
-    L2 e3@--> L4["L4 · Memory & Knowledge<br/>8 Categories / KG"]
-    L2 e4@--> L5["L5 · Multi-Agent<br/>13 Specialist Profiles"]
-    L2 e5@--> L6["L6 · Tool Intelligence<br/>Discovery / Factory / Federation"]
-    L6 e6@--> L7["L7 · Engineering<br/>Authorized Analysis"]
-    L6 e7@--> L8["L8 · Secure Execution<br/>RBAC / Sandbox / Audit"]
-    L8 e8@--> L9["L9 · Evaluation & Evolution<br/>Verification / Performance / Recovery"]
+flowchart TB
+    L1["01 · UNIVERSAL CONNECTIVITY<br/>MCP v2 · REST · Agent Gateway"] e1@--> L2["02 · INTELLIGENCE ORCHESTRATION<br/>Cognitive Orchestrator · Context · Model Router"]
+    L2 e2@--> L3["03 · COGNITIVE SYSTEMS<br/>Reasoning · Planning · Decision · Research · Simulation"]
+    L2 e3@--> L4["04 · MEMORY & KNOWLEDGE<br/>8 Memory Categories · Knowledge Graph"]
+    L2 e4@--> L5["05 · MULTI-AGENT NETWORK<br/>13 Specialist Profiles · Collaboration · Critic"]
+    L2 e5@--> L6["06 · TOOL INTELLIGENCE<br/>Discovery · Factory · Import · Federation · Composition"]
+    L6 e6@--> L7["07 · ENGINEERING INTELLIGENCE<br/>Authorized Reverse Engineering"]
+    L6 e7@--> L8["08 · SECURE EXECUTION<br/>RBAC · AST Audit · Sandbox · Audit Trail"]
+    L8 e8@--> L9["09 · EVALUATION & EVOLUTION<br/>Verification · Performance · Recovery"]
     L9 e9@--> L2
 
     e1@{ animation: fast }
@@ -69,61 +158,130 @@ flowchart LR
     e8@{ animation: fast }
     e9@{ animation: slow }
 
-    classDef layer fill:#111C33,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
-    classDef cognition fill:#171A3A,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
-    classDef safe fill:#102C2B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
-    class L1,L2,L6,L7 layer
-    class L3,L4,L5 cognition
-    class L8,L9 safe
+    classDef connect fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef orchestration fill:#201B49,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
+    classDef cognition fill:#202C49,stroke:#568BFF,stroke-width:2px,color:#F4F7FC
+    classDef memory fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    classDef tools fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef secure fill:#173C32,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    class L1 connect
+    class L2 orchestration
+    class L3,L5,L7 cognition
+    class L4 memory
+    class L6 tools
+    class L8,L9 secure
 ~~~
 
-### Runtime request path
+### 2. Intelligence-engine distribution
+
+The chart counts documented engine catalogue entries by architecture layer. Layers 7–9 are combined because the architecture document groups those layers together.
+
+~~~mermaid
+xychart-beta
+    title "Documented intelligence engines by layer"
+    x-axis ["L1","L2","L3","L4","L5","L6","L7–L9"]
+    y-axis "Engine entries" 0 --> 8
+    bar [1,3,7,2,3,6,8]
+~~~
+
+<sub>Layer counts: 1 + 3 + 7 + 2 + 3 + 6 + 8 = 30 documented engine entries. Source: <a href="docs/architecture.md">Architecture Map</a>.</sub>
+
+~~~mermaid
+pie showData
+    title "30 documented engines · grouped by layer"
+    "L1 · Connectivity" : 1
+    "L2 · Orchestration" : 3
+    "L3 · Cognition" : 7
+    "L4 · Memory & Knowledge" : 2
+    "L5 · Multi-Agent" : 3
+    "L6 · Tool Intelligence" : 6
+    "L7–L9 · Engineering, Security, Evaluation" : 8
+~~~
+
+### 3. Request-to-result execution flow
 
 ~~~mermaid
 flowchart TD
-    C["AI Client / External Agent"] e1@--> T["MCP v2 Server or REST API"]
-    T e2@--> G["Gateway + Authentication"]
-    G e3@--> P["Agent Execution Pipeline"]
-    P e4@--> O["Cognitive Orchestrator"]
-    O e5@--> S["Specialist Selection"]
-    O e6@--> M["Memory Context"]
-    O e7@--> R["Model / Provider Router"]
-    S e8@--> D["Capability & Tool Discovery"]
-    D e9@--> X["Secure Execution Engine"]
-    X e10@--> V["Validation + Audit"]
-    V e11@--> F["Result / Evidence / Memory Update"]
+    A["USER OBJECTIVE"] e1@--> B["INTENT ANALYSIS"]
+    B e2@--> C["PLANNING & TASK CONTRACT"]
+    C e3@--> D["SPECIALIST SELECTION"]
+    D e4@--> E["CAPABILITY DISCOVERY"]
+    E e5@--> F["TOOL SELECTION"]
+    F e6@--> G{"PERMISSION ALLOWED?"}
+    G e7@-->|Yes| H["SECURE EXECUTION ENGINE"]
+    G e8@-.->|No| X["DENIED · SECURITY EVENT"]
+    H e9@--> I["RESULT VALIDATION"]
+    I e10@--> J["AUDIT + ELIGIBLE MEMORY UPDATE"]
+    J e11@--> K["FINAL RESPONSE"]
 
     e1@{ animation: fast }
-    e2@{ animation: fast }
+    e2@{ animation: slow }
     e3@{ animation: slow }
-    e4@{ animation: slow }
-    e5@{ animation: slow }
+    e4@{ animation: fast }
+    e5@{ animation: fast }
     e6@{ animation: slow }
-    e7@{ animation: slow }
-    e8@{ animation: fast }
+    e7@{ animation: fast }
+    e8@{ animate: false }
     e9@{ animation: fast }
-    e10@{ animation: fast }
-    e11@{ animation: slow }
+    e10@{ animation: slow }
+    e11@{ animation: fast }
 
-    classDef entry fill:#111C33,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
-    classDef brain fill:#171A3A,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
-    classDef guarded fill:#102C2B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
-    class C,T,G entry
-    class P,O,S,M,R,D brain
-    class X,V,F guarded
+    classDef start fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef thinking fill:#201B49,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
+    classDef tool fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef success fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    classDef denied fill:#3D1827,stroke:#FF5C75,stroke-width:2px,color:#F4F7FC
+    class A,B start
+    class C,D,E thinking
+    class F,G tool
+    class H,I,J,K success
+    class X denied
+    linkStyle 7 stroke:#FF5C75,stroke-width:2px,stroke-dasharray:5 5
 ~~~
 
-### Tool trust lifecycle
-
-Imported and federated tools do not become executable merely because they were discovered. The documented lifecycle requires analysis, sandbox smoke testing, verification and operator/admin approval. Unsafe or revoked paths are deliberately static.
+### 4. Multi-agent collaboration
 
 ~~~mermaid
 flowchart LR
-    U["UNTRUSTED"] e1@--> A["ANALYZED<br/>AST Static Audit"]
-    A e2@--> T["TESTED<br/>Sandbox Smoke Test"]
-    T e3@--> V["VERIFIED<br/>Verification Suite"]
-    V e4@--> P["APPROVED<br/>Operator/Admin"]
-    P e5@--> E["EXECUTABLE<br/>Policy Checked"]
+    R["REQUEST"] e1@--> O["CHIEF ORCHESTRATOR"]
+    O e2@--> P["TASK DECOMPOSITION"]
+    P e3@--> A["SPECIALIST PROFILES"]
+    A e4@--> W["BOUNDED TASK CONTRACTS"]
+    W e5@--> C["COLLABORATION"]
+    C e6@--> K["CRITIC / CONSENSUS"]
+    K e7@--> V["VERIFICATION"]
+    V e8@--> S["SYNTHESIS"]
+
+    e1@{ animation: fast }
+    e2@{ animation: slow }
+    e3@{ animation: fast }
+    e4@{ animation: slow }
+    e5@{ animation: slow }
+    e6@{ animation: slow }
+    e7@{ animation: fast }
+    e8@{ animation: fast }
+
+    classDef input fill:#102C48,stroke:#27D9FF,color:#F4F7FC,stroke-width:2px
+    classDef brain fill:#201B49,stroke:#8B6CFF,color:#F4F7FC,stroke-width:2px
+    classDef review fill:#3B2C17,stroke:#FFBE55,color:#F4F7FC,stroke-width:2px
+    classDef result fill:#103C3B,stroke:#36E6B0,color:#F4F7FC,stroke-width:2px
+    class R input
+    class O,P,A,W,C brain
+    class K,V review
+    class S result
+~~~
+
+### 5. Tool trust lifecycle
+
+Imported and federated tools do not become executable merely because they were discovered. The documented lifecycle requires AST analysis, sandbox smoke testing, verification and operator/admin approval. Blocked paths stay static.
+
+~~~mermaid
+flowchart LR
+    U["UNTRUSTED"] e1@--> A["ANALYZED<br/>AST STATIC AUDIT"]
+    A e2@--> T["TESTED<br/>SANDBOX SMOKE TEST"]
+    T e3@--> V["VERIFIED<br/>VERIFICATION SUITE"]
+    V e4@--> P["APPROVED<br/>OPERATOR / ADMIN"]
+    P e5@--> E["EXECUTABLE<br/>POLICY CHECKED"]
 
     U e6@-.-> Q["QUARANTINED"]
     A e7@-.-> Q
@@ -146,10 +304,10 @@ flowchart LR
     e11@{ animate: false }
     e12@{ animation: slow }
 
-    classDef active fill:#111C33,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
-    classDef verified fill:#102C2B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
-    classDef pending fill:#302719,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
-    classDef blocked fill:#321B27,stroke:#FF5C75,stroke-width:2px,color:#F4F7FC
+    classDef active fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef verified fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    classDef pending fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef blocked fill:#3D1827,stroke:#FF5C75,stroke-width:2px,color:#F4F7FC
     class U,A,T active
     class V,P,E verified
     class Q pending
@@ -157,49 +315,253 @@ flowchart LR
     linkStyle 5,6,7,8,9,10 stroke:#FF5C75,stroke-width:2px,stroke-dasharray:5 5
 ~~~
 
-### Registry separation
+### 6. Global / Temporary / Quarantine registry routing
 
-| Registry | Purpose | Typical contents |
+~~~mermaid
+flowchart TD
+    S["NEW TOOL SUBMISSION"] e1@--> I["IMPORT / FACTORY / FEDERATION"]
+    I e2@--> U["UNTRUSTED CANDIDATE"]
+    U e3@--> A["STATIC ANALYSIS"]
+    A e4@--> T["SANDBOX TEST"]
+    T e5@--> V["VERIFICATION"]
+    V e6@--> G{"ALL REQUIRED CHECKS PASS?"}
+    G e7@-->|Yes + approval| GL["GLOBAL REGISTRY"]
+    G e8@-.->|Pending / paused| TMP["TEMPORARY REGISTRY"]
+    G e9@-.->|Failed / suspicious| Q["QUARANTINE"]
+    TMP e10@--> R["REVIEW / RESUME"]
+    R e11@--> A
+    Q e12@-.->|Remediation review| R
+
+    e1@{ animation: fast }
+    e2@{ animation: slow }
+    e3@{ animation: slow }
+    e4@{ animation: fast }
+    e5@{ animation: fast }
+    e6@{ animation: slow }
+    e7@{ animation: fast }
+    e8@{ animate: false }
+    e9@{ animate: false }
+    e10@{ animation: slow }
+    e11@{ animation: slow }
+    e12@{ animate: false }
+
+    classDef source fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef review fill:#201B49,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
+    classDef global fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    classDef temporary fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef quarantine fill:#3D1827,stroke:#FF5C75,stroke-width:2px,color:#F4F7FC
+    class S,I,U source
+    class A,T,V,G,R review
+    class GL global
+    class TMP temporary
+    class Q quarantine
+    linkStyle 7,8,11 stroke:#FF5C75,stroke-width:2px,stroke-dasharray:5 5
+~~~
+
+The Global registry is not a shortcut around verification. Pending candidates are not presented as production-approved tools.
+
+### 7. MCP connection and federation
+
+~~~mermaid
+flowchart LR
+    C["MCP CLIENTS<br/>Claude · Cursor · VS Code · Custom"] e1@--> N["NEXUS MCP v2"]
+    C2["REST CLIENTS"] e2@--> API["FASTAPI GATEWAY"]
+    N e3@--> AUTH["AUTH · RBAC · TENANT CONTEXT"]
+    API e4@--> AUTH
+    AUTH e5@--> EX["SECURE EXECUTION"]
+    FED["FEDERATION MANAGER"] e6@--> REM["REMOTE MCP SERVERS"]
+    REM e7@--> FED
+    FED e8@--> EX
+    EX e9@--> AUD["AUDIT + RESULT"]
+
+    e1@{ animation: fast }
+    e2@{ animation: fast }
+    e3@{ animation: slow }
+    e4@{ animation: slow }
+    e5@{ animation: fast }
+    e6@{ animation: slow }
+    e7@{ animation: slow }
+    e8@{ animation: fast }
+    e9@{ animation: fast }
+
+    classDef client fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef gateway fill:#201B49,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
+    classDef federation fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef safe fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    class C,C2 client
+    class N,API,AUTH gateway
+    class FED,REM federation
+    class EX,AUD safe
+~~~
+
+### 8. Workflow composition and controlled execution
+
+~~~mermaid
+flowchart TD
+    I["WORKFLOW INPUT"] e1@--> A["STEP A"]
+    I e2@--> B["STEP B"]
+    A e3@--> C["STEP C"]
+    B e4@--> C
+    C e5@--> D{"APPROVAL REQUIRED?"}
+    D e6@-->|No| E["SECURE STEP EXECUTION"]
+    D e7@-->|Yes| H["PERSISTED APPROVAL REQUEST"]
+    H e8@--> E
+    E e9@--> V["RESULT VALIDATION"]
+    V e10@--> F["WORKFLOW RESULT"]
+
+    e1@{ animation: fast }
+    e2@{ animation: fast }
+    e3@{ animation: slow }
+    e4@{ animation: slow }
+    e5@{ animation: slow }
+    e6@{ animation: fast }
+    e7@{ animation: slow }
+    e8@{ animation: fast }
+    e9@{ animation: fast }
+    e10@{ animation: fast }
+
+    classDef input fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef steps fill:#201B49,stroke:#8B6CFF,stroke-width:2px,color:#F4F7FC
+    classDef gate fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef execute fill:#173C32,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    class I input
+    class A,B,C steps
+    class D,H gate
+    class E,V,F execute
+~~~
+
+The workflow engine documents topological execution, bounded parallel steps, conditional branches, retries, approval gates, timeout and cancellation. Scheduled execution is **not implemented**.
+
+### 9. Memory and knowledge lifecycle
+
+~~~mermaid
+flowchart LR
+    Q["REQUEST CONTEXT"] e1@--> P["TENANT + PERMISSION CHECK"]
+    P e2@--> F["SECRET PATTERN FILTER"]
+    F e3@--> W["ELIGIBLE MEMORY WRITE"]
+    Q e4@--> R["LEXICAL RETRIEVAL"]
+    R e5@--> C["CONTEXT AS DATA"]
+    C e6@--> O["ORCHESTRATION"]
+    W e7@--> H["VERSION / TTL / RETENTION"]
+
+    e1@{ animation: fast }
+    e2@{ animation: slow }
+    e3@{ animation: fast }
+    e4@{ animation: slow }
+    e5@{ animation: fast }
+    e6@{ animation: fast }
+    e7@{ animation: slow }
+
+    classDef input fill:#102C48,stroke:#27D9FF,stroke-width:2px,color:#F4F7FC
+    classDef guard fill:#3B2C17,stroke:#FFBE55,stroke-width:2px,color:#F4F7FC
+    classDef memory fill:#103C3B,stroke:#36E6B0,stroke-width:2px,color:#F4F7FC
+    class Q input
+    class P,F guard
+    class W,R,C,O,H memory
+~~~
+
+**Memory implementation note:** the default fallback retrieval method is deterministic lexical feature hashing, called lexical_hash_v1, not a neural embedding model. pgvector support requires PostgreSQL with the extension provisioned.
+
+## Specialist profile network
+
+The repository defines 13 deterministic specialist profiles. These are focused task-analysis and collaboration roles, not independently hosted LLM instances.
+
+| Specialist | Core responsibility | Signal |
 |---|---|---|
-| **Global** | Trusted, verified and approved tools available for wider use. | Approved canonical implementations. |
-| **Temporary** | Holds submissions that are pending, unverified or paused before required checks finish. | Verification waiting, AI-capacity/credit pause, review pending. |
-| **Quarantine** | Isolates submissions that fail checks or trigger suspicious/blocked conditions. | Failed, unsafe or rejected candidates. |
+| Chief Orchestrator | Decomposition, delegation, budget and synthesis | 🟦 COORDINATE |
+| Research Agent | Sources, citations and credibility | 🔎 RESEARCH |
+| Scientist Agent | Hypotheses, experiments and statistics | 🧪 SCIENCE |
+| Engineering Agent | Architecture and reliability | ⚙️ ENGINEERING |
+| Coding Agent | Code generation, debugging and refactoring | 💻 CODING |
+| Security Agent | Threat model, authorization and sandboxing | 🛡️ SECURITY |
+| Data Agent | Schemas, pipelines and data quality | 🗃️ DATA |
+| Strategy Agent | Trade-offs, risk and roadmap | 🟪 STRATEGY |
+| Critic Agent | Assumptions, gaps and contradictions | 🟠 CRITIC |
+| Verification Agent | Evidence, schemas and assertions | ✅ VERIFY |
+| Simulation Agent | Scenarios and failure forecasting | 🔮 SIMULATION |
+| Memory Agent | Consolidation, deduplication and provenance | 🧠 MEMORY |
+| Tool Architect Agent | Tool contracts and MCP composition | 🔧 TOOL DESIGN |
 
-The Global registry is not a shortcut around verification. Temporary submissions must not be presented as production-approved tools.
+<p align="center">
+  <img src="assets/showcase/brand-and-agents.gallery.svg" alt="Brand variants and all supplied specialist icon previews" width="46%">
+</p>
 
-## Specialist profile catalogue
+## Visual system and supplied assets
 
-The current roster contains 13 deterministic specialist profiles:
+The README uses a photo-free visual identity built from the supplied archive. Three preview galleries embed compact previews of **all 105 supplied visual artwork variants**: logos and brand treatments, the specialist icon set, banners and dividers, backgrounds, architecture and trust diagrams, registry cards, security states and social-preview artwork.
 
-| Profile | Focus |
-|---|---|
-| Chief Orchestrator | Task decomposition, delegation, budgets and synthesis |
-| Research Agent | Evidence gathering, citations and source credibility |
-| Scientist Agent | Hypotheses, experiments and statistical rigor |
-| Engineering Agent | Architecture, reliability and systems design |
-| Coding Agent | Code generation, debugging and refactoring |
-| Security Agent | Threat modelling, authorization and sandbox controls |
-| Data Agent | Schemas, SQL, pipelines and data quality |
-| Strategy Agent | Trade-offs, prioritization and roadmaps |
-| Critic Agent | Assumptions, gaps and contradictions |
-| Verification Agent | Evidence, schemas and test assertions |
-| Simulation Agent | Scenarios, sensitivity and failure forecasting |
-| Memory Agent | Consolidation, deduplication and provenance |
-| Tool Architect Agent | Tool contracts, composition and MCP interoperability |
+<p align="center">
+  <img src="assets/showcase/architecture-and-ui.gallery.svg" alt="Architecture flowcharts, UI art, backgrounds and section banner gallery" width="75%">
+</p>
+<p align="center">
+  <img src="assets/showcase/registry-and-security.gallery.svg" alt="Global, Temporary, Quarantine registry and security-state artwork gallery" width="75%">
+</p>
 
-These are deterministic role profiles in the current codebase; this description does not claim that each profile is an independently hosted LLM.
+### Colour tokens
+
+| Token | Hex | Intended use |
+|---|---|---|
+| ⬛ Obsidian | #080D1B | Core backgrounds |
+| 🟦 Deep Navy | #111C33 | Elevated panels |
+| 🟦 Quantum Cyan | #27D9FF | Active route / primary signal |
+| 🟪 Neural Violet | #8B6CFF | Intelligence / orchestration |
+| 🟩 Signal Mint | #36E6B0 | VERIFIED / APPROVED only |
+| ⬜ Ice White | #F4F7FC | Primary text |
+| 🩶 Muted Blue | #91A3C2 | Secondary text / grid |
+| 🟨 Warning Amber | #FFBE55 | Pending / caution |
+| 🟥 Danger Red | #FF5C75 | Blocked / rejected / revoked |
+
+### Animation and status semantics
+
+- **Active routes:** animated cyan or violet.
+- **Verified and approved:** mint status; approval still requires the documented gate.
+- **Pending:** amber; pending is not the same as verified.
+- **Blocked, denied, quarantined, rejected or revoked:** static dashed red path, never animated as a success flow.
+- Respect reduced-motion preferences for decorative artwork.
+- Do not use mint for untrusted or quarantined states.
+
+## Security and trust boundaries
+
+Tool execution is designed to pass through the Secure Execution Engine. Documented controls include:
+
+- Argon2id password hashing.
+- Signed JWTs and scoped HMAC-SHA256 API keys.
+- Fernet encryption for external MCP credentials.
+- Tenant ownership checks and scoped RBAC authorization.
+- AST import/call/dunder allowlist checks.
+- Minimal environment, isolated temporary work directory and hard timeout.
+- psutil memory monitoring and process-tree termination.
+- JSON Schema validation and persistent audit records.
+- Secret-pattern screening before ordinary memory writes.
+- Controlled autonomy levels L0–L5, approval gates and emergency stop.
+- Rejection and logging of prohibited actions such as credential theft and license/authentication bypass.
+
+For multi-tenant production, review the security guide and deployment configuration rather than assuming a local sandbox alone is a complete isolation boundary.
 
 ## Quick start
 
-**Requirements:** Python 3.12 or newer. Node.js 18+ is only needed for the dashboard/npm launcher workflow. Docker and WSL are not required for the local CLI/MCP path.
+### Requirements
 
-### 1. Clone and create an environment
+| Component | Requirement | Notes |
+|---|---|---|
+| Python | 3.12 or newer | Required runtime |
+| Node.js | 18 or newer | Needed only for dashboard/npm launcher tasks |
+| Operating system | Windows, macOS, Linux | Windows installer path tested; macOS/Linux paths not live-tested in current guide |
+| Docker / WSL | Not required | Not used by the local CLI/MCP path |
+| Local AI model | Not required | NEXUS does not download one automatically |
+
+### 1 · Clone the repository
+
+~~~bash
+git clone https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX.git
+cd NEXUS-TOOLX
+~~~
+
+### 2 · Create a virtual environment and install dependencies
 
 **Windows PowerShell**
 
 ~~~powershell
-git clone https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX.git
-cd NEXUS-TOOLX
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
@@ -208,31 +570,27 @@ Copy-Item .env.example .env
 **macOS / Linux**
 
 ~~~bash
-git clone https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX.git
-cd NEXUS-TOOLX
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env
 ~~~
 
-Review .env and set strong, unique production secrets before any shared or production deployment. Never commit real API keys, passwords, signing secrets or encryption keys.
+Before shared or production use, set strong unique JWT and encryption secrets, review environment values and configure a suitable database. Never commit a real .env file, API key, password or private credential.
 
-### 2. Initialize the database
+### 3 · Initialize the database
 
 ~~~bash
 python main.py init-db
 ~~~
 
-### 3. Start the API
+### 4 · Start the API gateway
 
 ~~~bash
 python main.py api
 ~~~
 
-The FastAPI service uses the configured host and port. See [docs/configuration.md](docs/configuration.md).
-
-### 4. Start the MCP server
+### 5 · Start the MCP server
 
 Run in a separate terminal:
 
@@ -240,15 +598,15 @@ Run in a separate terminal:
 python main.py mcp --transport stdio
 ~~~
 
-For a Streamable HTTP server path:
+Or start the Streamable HTTP transport path:
 
 ~~~bash
 python main.py mcp --transport streamable-http
 ~~~
 
-See [docs/mcp_clients.md](docs/mcp_clients.md) for client configuration and authentication. Use scoped API keys for shared environments.
+See [MCP Client Configuration](docs/mcp_clients.md) for transport setup, authentication and client-specific configuration.
 
-### 5. Start the dashboard in development mode
+### 6 · Start the dashboard
 
 ~~~bash
 cd dashboard
@@ -256,118 +614,159 @@ npm install
 npm run dev
 ~~~
 
-To create a production dashboard build:
+For a production frontend build:
 
 ~~~bash
 npm run build
 ~~~
 
-### Windows helper
-
-The repository also includes a PowerShell setup helper:
+### Windows setup helper
 
 ~~~powershell
 .\scripts\setup.ps1
 ~~~
 
-It creates the Python environment, prepares .env, initializes the database and builds the dashboard.
+The helper creates the Python environment, prepares .env, initializes the database and installs/builds the dashboard.
 
-## CLI and developer commands
+## CLI operations
 
-Run **python main.py --help** to see available commands.
+Run **python main.py --help** to see all available commands.
 
 | Command | Purpose |
 |---|---|
-| **python main.py api** | Start the FastAPI gateway and dashboard host. |
-| **python main.py mcp --transport stdio** | Start the MCP v2 stdio server. |
-| **python main.py mcp --transport streamable-http** | Start the MCP Streamable HTTP path. |
-| **python main.py worker** | Start the background worker loop. |
-| **python main.py init-db** | Initialize database and seed verified native tools/providers. |
-| **python main.py integration-audit** | Run architecture consistency checks. |
-| **python main.py integration-health** | Summarize integration health. |
-| **python main.py integration-test** | Run the integration workflow. |
-| **python main.py benchmark --count 10500** | Benchmark registry metadata scale. |
+| **python main.py api** | Start the FastAPI gateway and dashboard host |
+| **python main.py mcp --transport stdio** | Start MCP v2 over stdio |
+| **python main.py mcp --transport streamable-http** | Start the Streamable HTTP path |
+| **python main.py worker** | Run the background worker loop |
+| **python main.py init-db** | Initialize schema and seed verified native tools/providers |
+| **python main.py setup --dry-run** | Preview installer changes without applying them |
+| **python main.py status** | Inspect installer/client connection status |
+| **python main.py doctor** | Run local diagnostics |
+| **python main.py integration-audit** | Run architecture consistency checks |
+| **python main.py integration-health** | Summarize integration health |
+| **python main.py integration-test** | Run integration test workflow |
+| **python main.py benchmark --count 10500** | Run the registry metadata scale benchmark |
 
-Run the test suite from the repository root:
+Run the backend tests from the repository root:
 
 ~~~bash
 python -m pytest -v
 ~~~
 
+For dashboard build and lint commands, see [docs/development.md](docs/development.md).
+
 ## Compatibility and verification status
 
-Please distinguish implemented paths from live-tested integrations.
+Implementation status is not the same as a live-tested integration. This table follows the repository's MCP and installer documentation.
 
-| Integration | Current documented status |
+| Integration | Documented status |
 |---|---|
-| NEXUS MCP server via official SDK client over stdio | **VERIFIED** end to end in repository tests. |
-| NEXUS MCP Streamable HTTP server | **IMPLEMENTED · NOT TESTED LIVE**. |
-| NEXUS federation client over stdio | **VERIFIED** through the official SDK lifecycle tests. |
-| NEXUS federation client over Streamable HTTP | **IMPLEMENTED · NOT TESTED LIVE**. |
-| Claude Desktop / Cursor / VS Code configuration generation | **CONFIGURATION-ONLY**; the actual desktop/editor apps were not run in the test environment. |
-| Windows installer flow | **TESTED** in the documented environment. |
-| macOS / Linux installer paths | Implemented, but **NOT TESTED LIVE** in the documented environment. |
+| NEXUS MCP server with official SDK client over stdio | 🟩 **VERIFIED** end-to-end in repository tests |
+| NEXUS federation client over stdio | 🟩 **VERIFIED** in SDK lifecycle tests |
+| NEXUS MCP Streamable HTTP | 🟨 **IMPLEMENTED · NOT TESTED LIVE** |
+| Federation over Streamable HTTP | 🟨 **IMPLEMENTED · NOT TESTED LIVE** |
+| Claude Desktop / Cursor / VS Code | 🟪 **CONFIGURATION-ONLY**; actual desktop/editor apps not run |
+| Windows installer flow | Tested in documented environment |
+| macOS / Linux installer paths | Implemented; not live-tested in documented environment |
+| npm registry package | **NOT PUBLISHED**; use Python CLI or an authorized local tarball |
 
-For exact evidence and scope, see [docs/mcp_clients.md](docs/mcp_clients.md) and [docs/install.md](docs/install.md).
+See [docs/mcp_clients.md](docs/mcp_clients.md) and [docs/install.md](docs/install.md) for evidence and exact boundaries.
 
 ## Memory and retrieval notes
 
-The memory subsystem provides eight categories, tenant-isolated access, version history, TTL handling and secret-pattern blocking.
+- Eight memory categories with tenant isolation.
+- Version history, TTL and delete/retention controls.
+- Secret-pattern blocking before ordinary memory writes.
+- Retrieved memory is treated as contextual data, not privileged instructions.
+- Default retrieval fallback is deterministic lexical feature hashing, called lexical_hash_v1.
+- pgvector is optional and requires PostgreSQL plus the pgvector extension to be provisioned.
 
-The current default retrieval fallback is a deterministic lexical feature-hash method named lexical_hash_v1, **not a neural embedding model**. pgvector is an optional deployment capability and requires PostgreSQL with the pgvector extension provisioned. See [docs/development.md](docs/development.md) and [docs/configuration.md](docs/configuration.md).
+The current default is **not a neural embedding model**. See [docs/development.md](docs/development.md).
 
-## Security model
+## Build and quality workflow
 
-NEXUS TOOLX routes tool execution through a policy-enforcing execution boundary:
+The CI workflow documents these stages:
 
-- Scoped authentication and role-based authorization.
-- Tool trust state and approval gates.
-- AST-based static checks and sandbox smoke tests.
-- JSON Schema input/output validation.
-- Isolated execution workspace, timeouts and resource monitoring.
-- Tenant ownership checks and audit events.
-- Controlled autonomy levels and emergency-stop controls.
-- Secret-pattern filtering before ordinary memory writes.
+~~~mermaid
+flowchart TD
+    P["PUSH / PULL REQUEST"] e1@--> L["RUFF LINT"]
+    L e2@--> T["PYTEST SUITE"]
+    T e3@--> M["MIGRATION CYCLE"]
+    M e4@--> I["INTEGRATION AUDIT + TEST"]
+    I e5@--> B["10,500 RECORD BENCHMARK"]
+    P e6@--> D["DASHBOARD TYPECHECK + BUILD"]
+    D e7@--> DL["DASHBOARD LINT"]
+    B e8@--> C["CONTAINER BUILD + READINESS"]
+    DL e9@--> C
+    C e10@--> R["CI RESULT"]
 
-Unauthorized reverse engineering, credential theft, license/authentication bypass and other prohibited activities are explicitly rejected and logged. External specialist providers are not bundled; users must supply and be authorized to use the relevant tools. Read [docs/security.md](docs/security.md).
+    e1@{ animation: fast }
+    e2@{ animation: slow }
+    e3@{ animation: slow }
+    e4@{ animation: fast }
+    e5@{ animation: fast }
+    e6@{ animation: slow }
+    e7@{ animation: slow }
+    e8@{ animation: fast }
+    e9@{ animation: fast }
+    e10@{ animation: fast }
 
-## Design system
+    classDef trigger fill:#102C48,stroke:#27D9FF,color:#F4F7FC,stroke-width:2px
+    classDef backend fill:#201B49,stroke:#8B6CFF,color:#F4F7FC,stroke-width:2px
+    classDef frontend fill:#3B2C17,stroke:#FFBE55,color:#F4F7FC,stroke-width:2px
+    classDef final fill:#103C3B,stroke:#36E6B0,color:#F4F7FC,stroke-width:2px
+    class P trigger
+    class L,T,M,I,B backend
+    class D,DL frontend
+    class C,R final
+~~~
 
-The README artwork uses a photo-free geometric identity based on the supplied project palette:
+This is a map of the configured workflow, not a statement that the current commit's CI has passed. Check the [Actions tab](https://github.com/shajeduzzamanenan992008inc/NEXUS-TOOLX/actions) for the actual run state.
 
-| Token | Hex | Usage |
-|---|---|---|
-| Obsidian | #080D1B | Main background |
-| Deep Navy | #111C33 | Elevated surfaces |
-| Quantum Cyan | #27D9FF | Primary active signal |
-| Neural Violet | #8B6CFF | Secondary intelligence signal |
-| Signal Mint | #36E6B0 | Verified / approved |
-| Ice White | #F4F7FC | Primary text |
-| Muted Blue | #91A3C2 | Secondary text |
-| Warning Amber | #FFBE55 | Pending / caution |
-| Danger Red | #FF5C75 | Blocked / revoked |
+## Documentation
 
-The supplied design archive contains additional logo variants, banners, 13-agent icons, registry cards, trust-state badges, animated flowchart artwork, static fallbacks, backgrounds and social-preview artwork. The committed README hero is original SVG illustration, not a personal photograph. See [assets/README.md](assets/README.md) for palette and motion rules.
-
-## Documentation map
-
-| Document | Contents |
+| Guide | What it covers |
 |---|---|
-| [Architecture](docs/architecture.md) | Nine layers, 30 engines and runtime integration. |
-| [Security](docs/security.md) | Trust lifecycle and defense-in-depth controls. |
-| [MCP clients](docs/mcp_clients.md) | MCP transports, client configuration, authentication and federation. |
-| [Installation](docs/install.md) | Local installer, supported clients and CLI commands. |
-| [Configuration](docs/configuration.md) | Environment variables, database and deployment. |
-| [Development](docs/development.md) | Agents, tools, workflows, memory and test guidance. |
-| [Third-party notices](THIRD_PARTY_NOTICES.md) | Upstream provenance and third-party license notices. |
-| [License](LICENSE) | Public Attribution Non-Commercial License. |
+| [Architecture Map](docs/architecture.md) | Nine architectural layers, 30 engines and runtime integration |
+| [Security & Trust Lifecycle](docs/security.md) | Trust states, sandbox and defense-in-depth controls |
+| [MCP Clients](docs/mcp_clients.md) | MCP transports, configuration, authentication and federation |
+| [Installer & Cloud Connection](docs/install.md) | Local client setup, status, doctor, connect and uninstall |
+| [Configuration & Deployment](docs/configuration.md) | Environment variables, databases, deployment and runtime settings |
+| [Developer Guide](docs/development.md) | Specialist profiles, tool factory, workflows, memory and tests |
+| [Third-party Notices](THIRD_PARTY_NOTICES.md) | Third-party provenance and license notices |
+| [Changelog](CHANGELOG.md) | Release and change history |
+| [License](LICENSE) | Project permissions and commercial-use restrictions |
+
+## Project asset map
+
+The supplied design archive contains 105 visual artwork variants, represented in the committed README galleries:
+
+| Gallery | Previewed visual families |
+|---|---|
+| [Brand and Agents](assets/showcase/brand-and-agents.gallery.svg) | Brand/logo variants, roster identity and all 13 specialist icon families |
+| [Architecture and UI](assets/showcase/architecture-and-ui.gallery.svg) | Animated logo signal, backgrounds, six section banners, dividers, docs header and architecture/trust diagrams with static fallbacks |
+| [Registry and Security](assets/showcase/registry-and-security.gallery.svg) | Global, Temporary and Quarantine cards plus trust, verification, pending, rejected, revoked and related security states |
+| [Social Preview](assets/showcase/social-preview.svg) | Supplied social preview variants |
+| [README Hero](assets/readme-hero.svg) | Original photo-free geometric title artwork |
+| [Asset Guide](assets/README.md) | Palette, motion and usage rules |
+
+**Asset note:** the gallery SVGs embed compact thumbnail previews of the supplied artwork. They are visual catalogues for the README, not a replacement for the original full-resolution source files from the uploaded ZIP. No personal photograph is used.
 
 ## License
 
-NEXUS TOOLX is distributed under the **NEXUS-TOOLX Public Attribution Non-Commercial License v1.0**. It is not an MIT or Apache-2.0 project license. Non-commercial permissions require attribution; commercial use requires separate prior written permission from the applicable rights holder. Third-party components remain subject to their own licenses.
+NEXUS TOOLX is distributed under the **NEXUS-TOOLX Public Attribution Non-Commercial License v1.0**.
 
-Read [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistributing or integrating the project.
+- Non-commercial use is permitted only under the conditions in the project license.
+- Clear attribution to the original project and author is required.
+- Commercial use requires separate prior written permission from the applicable rights holder.
+- Third-party components, fonts, icons and artwork remain subject to their own licenses.
+
+This is **not** an MIT or Apache-2.0 licensed project. Read [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before reuse or redistribution.
 
 ---
 
-<p align="center"><strong>NEXUS TOOLX</strong><br><sub>AI • Engineering • Tool Intelligence • Security • Evolution</sub></p>
+<p align="center">
+  <strong>NEXUS TOOLX</strong><br>
+  <sub>AI · ENGINEERING · TOOL INTELLIGENCE · SECURITY · EVOLUTION</sub><br><br>
+  <sub>Connect intelligence. Govern capabilities. Verify every execution.</sub>
+</p>
