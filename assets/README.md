@@ -1,47 +1,57 @@
-# NEXUS TOOLX Visual Identity and Asset Index
+# NEXUS TOOLX Visual Identity & Asset Index
 
-This folder contains the photo-free README hero, the palette/motion specification and preview galleries generated from the supplied artwork archive.
+This directory contains the repository's first-party visual identity and documentation artwork. The complete asset tree was enumerated from Git: **112 files total**, comprising **111 visual files** and this guide.
 
-## Gallery inventory
+## Asset inventory
 
-The three compact galleries embed thumbnail previews for **all 105 supplied visual artwork variants**:
+| Directory | Files | Contents |
+|---|---:|---|
+| `agents/` | 28 | 13 specialist icon families, each with SVG and PNG variants, plus the roster artwork |
+| `animations/` | 1 | Animated logo signal |
+| `backgrounds/` | 2 | Deep-space grid and neural mesh |
+| `banners/` | 10 | Six section banners, hero variants, docs header and dividers |
+| `brand/` | 34 | Horizontal, vertical and icon marks; dark/light/monochrome variants; favicon and app icons; identity reference |
+| `flowcharts/` | 4 | Animated architecture/trust diagrams and static PNG versions |
+| `previews/` | 2 | Social preview in SVG and PNG |
+| `registry/` | 6 | Global, Temporary and Quarantine artwork in SVG and PNG |
+| `security/` | 18 | Nine trust states in SVG and PNG |
+| `showcase/` | 5 | Asset showcase sheets and social preview |
+| Root | 1 | Photo-free README hero |
+| **Visual total** | **111** | **All visual files are referenced by the root README asset catalogue** |
 
-| Gallery | Preview families |
-|---|---|
-| [Brand and Agents](showcase/brand-and-agents.gallery.svg) | Brand/logo variants, dark/light and mono treatments, roster visuals and 13 specialist icon families |
-| [Architecture and UI](showcase/architecture-and-ui.gallery.svg) | Signal animation, deep-space/neural backgrounds, section banners, dividers, documentation header, animated architecture/trust diagrams and static fallbacks |
-| [Registry and Security](showcase/registry-and-security.gallery.svg) | Global, Temporary and Quarantine registry art plus untrusted, analyzed, tested, verified, approved, pending, quarantined, rejected and revoked states |
-| [Social Preview](showcase/social-preview.svg) | Supplied social-preview variants |
-| [README Hero](readme-hero.svg) | Original geometric, photo-free header illustration |
+The root README uses selected assets as primary presentation artwork and places the full original asset inventory in a collapsible catalogue. SVG and PNG variants are individually referenced; `favicon.ico` is linked because GitHub Markdown does not reliably display ICO files.
 
-**Preview limitation:** these gallery SVGs embed compact thumbnails for README presentation. They are not a substitute for the original full-resolution asset sources from the uploaded ZIP.
-
-## Palette
+## Brand palette
 
 | Token | Hex | Semantic use |
 |---|---|---|
-| Obsidian | #080D1B | Primary background |
-| Deep Navy | #111C33 | Elevated panels |
-| Quantum Cyan | #27D9FF | Active flows and primary accents |
-| Neural Violet | #8B6CFF | Orchestration and secondary signal |
-| Signal Mint | #36E6B0 | VERIFIED / APPROVED only |
-| Ice White | #F4F7FC | Primary text |
-| Muted Blue | #91A3C2 | Secondary text and grid lines |
-| Warning Amber | #FFBE55 | Pending / caution |
-| Danger Red | #FF5C75 | Blocked / rejected / revoked |
+| Obsidian | `#080D1B` | Primary background |
+| Deep Navy | `#111C33` | Elevated panels |
+| Quantum Cyan | `#27D9FF` | Active flows and primary accents |
+| Neural Violet | `#8B6CFF` | Orchestration and secondary signal |
+| Signal Mint | `#36E6B0` | VERIFIED / APPROVED only |
+| Ice White | `#F4F7FC` | Primary text |
+| Muted Blue | `#91A3C2` | Secondary text and grid lines |
+| Warning Amber | `#FFBE55` | Pending / caution |
+| Danger Red | `#FF5C75` | Blocked / rejected / revoked |
 
 ## Motion and status rules
 
 - Active paths use cyan/violet motion.
 - VERIFIED and APPROVED states may use mint.
-- Pending states use amber; they are not approved.
+- Pending states use amber; pending is not approved.
 - Blocked, denied, quarantined, rejected and revoked paths remain static and dashed.
 - Respect reduced-motion preferences for decorative artwork.
-- Never colour an untrusted or quarantined asset as a verified success state.
-- The original header artwork is geometric vector artwork and contains no personal photograph.
+- Never represent an untrusted or quarantined asset as a verified success state.
+- The README hero artwork is geometric vector artwork; no personal photograph is used.
 
-## README usage
+## Usage
 
-The main README embeds the hero and preview galleries and uses native Mermaid flowcharts and charts for the architecture, request lifecycle, trust lifecycle, registry routing, federation, workflow, memory and CI maps.
+- Prefer SVG for scalable documentation artwork and animated diagrams.
+- Use PNG variants where a static image or raster-compatible context is needed.
+- Use the horizontal dark/light/monochrome logo appropriate to the background.
+- Use specialist icons consistently with the role names in `agents/specialists/roster.py`.
+- Keep original source assets in their existing folders; do not replace the original artwork with low-resolution gallery thumbnails.
+- Visual artwork is illustrative. It does not prove that a depicted feature is implemented, enabled, or runtime-verified.
 
-All product implementation and compatibility claims should remain grounded in the repository documentation; artwork is decorative and does not imply a feature is implemented or tested.
+See the [root README](../README.md) for the full product overview, architecture, compatibility notes, setup guide and complete visual asset catalogue.
