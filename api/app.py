@@ -91,7 +91,7 @@ from execution.permissions.auth import (
     register_user,
     revoke_api_key,
 )
-from execution.permissions.rbac import require_role, require_scope, require_tenant_match
+from execution.permissions.rbac import require_multi_agent, require_role, require_scope, require_tenant_match
 from execution.runtime.executor import SecureExecutionEngine
 from integrations.diagnostics import collect_diagnostics, collect_engine_statuses
 from memory.engine import PersistentMemoryEngine
@@ -634,16 +634,15 @@ def create_app() -> FastAPI:
         )
 
     @app.post(f"{prefix}/multi-agent/run")
-    def multi_agent_run(body: MultiAgentRequest, principal: Principal = Depends(get_current_principal)) -> dict[str, Any]:
-        require_scope(principal, "agents:read")
-        return ma_orchestrator.execute_contract(
-            TaskContract(
-                objective=body.objective,
-                max_depth=body.max_depth,
-                max_iterations=body.max_iterations,
-                selected_roles=body.selected_roles,
-            )
+    def multi_agent_run(body: MultiAgentRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+        task = TaskContract(
+            objective=body.objective,
+            max_depth=body.max_depth,
+            max_iterations=body.max_iterations,
+            selected_roles=body.selected_roles,
         )
+        require_multi_agent(db, principal, task_id=task.task_id)
+        return ma_orchestrator.execute_contract(task)
 
     @app.post(f"{prefix}/agents/pipeline")
     def agents_pipeline_run(body: AgentPipelineRequest, principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
