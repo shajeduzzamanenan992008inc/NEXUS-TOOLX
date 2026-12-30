@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from sqlalchemy.orm import Session
+
 from core.errors import ApprovalRequiredError, AuthorizationError
 from core.types import AutonomyLevel, Principal, UserRole
+from execution.permissions.approvals import has_approved_request
 
 ROLE_DEFAULT_SCOPES: dict[UserRole, list[str]] = {
     UserRole.ADMIN: ["*"],
@@ -143,3 +146,65 @@ def enforce_autonomy(
                 "current_autonomy": principal.autonomy_level.value,
             },
         )
+
+
+# Multi-agent execution is an L4 "multi-step autonomous workflow" activity:
+# it consumes budgets across several specialists at once, so it sits one level
+# above single-tool execution (L2–L3). A backend-verified ApprovalRequest for
+# the same actor/tenant satisfies the level requirement.
+MULTI_AGENT_REQUIRED_AUTONOMY = AutonomyLevel.L4
+
+
+def require_multi_agent(db: Session, principal: Principal, *, task_id: str) -> bool:
+    """Shared authorization gate for every multi-agent execution entry point.
+
+    Enforces, in order: the ``agents:run`` scope, then the L4 autonomy level,
+    unless the tenant has a persisted, backend-verified approval pre-authorizing
+    this actor for multi-agent runs. Returns whether an approval was present so
+    callers can record the same decision in their audit trail (``task_id`` is the
+    execution record id). Failing any gate raises — never returns.
+    """
+    require_scope(principal, "agents:run")
+    approved = has_approved_request(
+        db,
+        tenant_id=principal.tenant_id,
+        action_type="multi_agent_run",
+        target_type="multi_agent_policy",
+        target_id=principal.actor_id,
+        requested_by=principal.actor_id,
+    )
+    enforce_autonomy(
+        principal,
+        MULTI_AGENT_REQUIRED_AUTONOMY,
+        action_description=f"multi_agent_run:{task_id}",
+        has_approval=approved,
+    )
+    return approved
+
+
+# ── Agent identity lifecycle enforcement ──────────────────────────────────────
+# Called from _validate_active_principal and the MCP token verifier; fail-closed
+# on every agent state boundary so that missing, deleted, disabled, revoked, or
+# cross-tenant agents cannot silently pass authorization.
+
+
+def validate_agent_identity(db: Session, agent: object | None, principal: Principal) -> None:
+    """Fail-closed agent identity lifecycle check (MEDIUM finding, Mission 33.1).
+
+    Raises AuthorizationError on any of:
+      - agent row absent (missing/deleted identity)
+      - agent status not "active" (inactive or revoked states)
+      - revoked flag set
+      - cross-tenant agent (principal and agent differ in tenant_id)
+
+    A token must always be backed by a live, same-tenant, active agent identity;
+    unknown lifecycle states fail closed.
+    """
+    if agent is None:
+        raise AuthorizationError("Agent identity not found; principal is not authorized.")
+    if agent.status != "active":
+        raise AuthorizationError(f"Agent is not active (status='{agent.status}'); access denied.")
+    if getattr(agent, "revoked", False):
+        raise AuthorizationError("Agent has been revoked; access denied.")
+    if agent.tenant_id != principal.tenant_id:
+        raise AuthorizationError("Cross-tenant agent access denied.")

@@ -174,7 +174,11 @@ class Principal(BaseModel):
     session_id: str | None = None
 
     def has_scope(self, scope: str) -> bool:
-        if "*" in self.scopes or self.role == UserRole.ADMIN:
+        # Least-privilege policy: role is NEVER an implicit scope grant. The ADMIN
+        # role default is the explicit "*" scope carried in `scopes` (see
+        # execution.permissions.rbac.ROLE_DEFAULT_SCOPES); a deliberately restricted
+        # admin key or session is bounded by its actual scopes only.
+        if "*" in self.scopes:
             return True
         if scope in self.scopes:
             return True

@@ -31,12 +31,13 @@ from engines.reverse_engineering.proprietary_alternatives import proprietary_bin
 from engines.tool_creation.engine import AIToolCreationEngine
 from engines.tool_discovery.engine import UniversalToolDiscoveryEngine
 from execution.permissions.approvals import has_approved_request
+from execution.permissions.audit import record_audit
 from execution.permissions.auth import (
     authenticate_api_key,
     decode_access_token,
     ensure_default_tenant_and_bootstrap_admin,
 )
-from execution.permissions.rbac import default_scopes_for_role, require_scope
+from execution.permissions.rbac import default_scopes_for_role, require_multi_agent, require_scope
 from execution.runtime.executor import SecureExecutionEngine
 from integrations.rate_limit import (
     get_mcp_rate_limiter,
@@ -65,7 +66,12 @@ def _normalize_host(host: str) -> str:
 
 
 def _validate_active_principal(db: Any, principal: Principal) -> None:
-    """Reject tokens whose tenant, user, agent, or session has been disabled."""
+    """Reject tokens whose tenant, user, agent, or session has been disabled.
+
+    Fail-closed: an agent-type principal whose agent row no longer exists, has
+    been deactivated, or belongs to another tenant is rejected — a token must
+    always be backed by a live, same-tenant, active agent identity.
+    """
     tenant = db.get(Tenant, principal.tenant_id)
     if tenant is None or tenant.status != "active":
         raise AuthenticationError("MCP token tenant is not active.")
@@ -75,8 +81,7 @@ def _validate_active_principal(db: Any, principal: Principal) -> None:
             raise AuthenticationError("MCP token user account is not active.")
     elif principal.actor_type == "agent":
         agent = db.get(Agent, principal.actor_id)
-        if agent is not None and agent.status != "active":
-            raise AuthenticationError("MCP token agent is not active.")
+        _agent_identity_check(db, agent, principal)
     if principal.session_id:
         session = db.get(UserSession, principal.session_id)
         if session is None or not session.is_active or session.ended_at is not None:
@@ -485,15 +490,39 @@ def create_mcp_server(
     def nexus_orchestrate(objective: str, max_agents: int = 5) -> str:
         with session_scope() as db:
             principal = principal_for(db)
+            task = TaskContract(objective=objective, max_iterations=max(2, min(max_agents, 8)))
+            approved = require_multi_agent(db, principal, task_id=task.task_id)
+            record_audit(
+                db,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.actor_id,
+                actor_type=principal.actor_type,
+                action="mcp.nexus_orchestrate",
+                resource_type="agent_task",
+                resource_id=task.task_id,
+                details={"objective": objective[:200], "max_agents": max_agents, "approval_used": approved},
+            )
             res = orchestrator.orchestrate(db, principal=principal, objective=objective, max_agents=max_agents)
             return json.dumps(res, ensure_ascii=False, default=str)
 
     @server.tool(name="nexus_multi_agent_run", description="Execute a bounded multi-agent analysis with critic and verification specialists.")
     def nexus_multi_agent_run(objective: str, max_iterations: int = 6) -> str:
-        res = ma_orchestrator.execute_contract(
-            TaskContract(objective=objective, max_iterations=max_iterations)
-        )
-        return json.dumps(res, ensure_ascii=False, default=str)
+        with session_scope() as db:
+            principal = principal_for(db)
+            task = TaskContract(objective=objective, max_iterations=max_iterations)
+            approved = require_multi_agent(db, principal, task_id=task.task_id)
+            record_audit(
+                db,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.actor_id,
+                actor_type=principal.actor_type,
+                action="mcp.nexus_multi_agent_run",
+                resource_type="agent_task",
+                resource_id=task.task_id,
+                details={"objective": objective[:200], "max_iterations": max_iterations, "approval_used": approved},
+            )
+            res = ma_orchestrator.execute_contract(task)
+            return json.dumps(res, ensure_ascii=False, default=str)
 
     @server.tool(name="nexus_research_add", description="Store an evidence source with credibility scoring and epistemic label.")
     def nexus_research_add(
